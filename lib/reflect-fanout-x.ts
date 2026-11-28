@@ -11,12 +11,13 @@ export function reflectFanoutX<T>(value: T): T {
     if (item instanceof Map) {
       const result = new Map()
       memo.set(item, result)
-      for (const [key, entry] of item) result.set(key, reflect(entry))
+      for (const [key, entry] of item) result.set(reflect(key), reflect(entry))
       return result
     }
     if (item instanceof Set) {
-      const result = new Set(item)
+      const result = new Set()
       memo.set(item, result)
+      for (const entry of item) result.add(reflect(entry))
       return result
     }
     if (Array.isArray(item)) {
@@ -32,6 +33,8 @@ export function reflectFanoutX<T>(value: T): T {
       result[key] = reflect(entry)
     if (typeof original.x === "number" && typeof original.y === "number")
       result.x = -original.x
+    if (typeof original.offCenterX === "number")
+      result.offCenterX = -original.offCenterX
     if (
       typeof original.minX === "number" &&
       typeof original.maxX === "number"
@@ -51,7 +54,14 @@ export function reflectFanoutX<T>(value: T): T {
         : direction === "right"
           ? "left"
           : direction
-    for (const key of ["direction", "exitEdge", "preferredExit"] as const) {
+    for (const key of [
+      "direction",
+      "requestedDirection",
+      "defaultDirection",
+      "exitEdge",
+      "preferredExit",
+      "defaultPreferredExit",
+    ] as const) {
       if (typeof original[key] === "string")
         result[key] = original[key].split("-").map(edge).join("-")
     }
