@@ -1,0 +1,44 @@
+<svg width="640" height="640" viewBox="0 0 640 640" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g><polyline data-points="0.48999999999875865,15.829999999999984 1.2399999999987585,15.079999999999984" data-type="line" data-label="" points="106.32478632478649,234.10256410256397 234.5299145299147,362.3076923076919" fill="none" stroke="#ef4444" stroke-linejoin="round" stroke-width="25.641025641025642"/></g><g><polyline data-points="1.2399999999987585,15.079999999999984 1.7399999999987577,15.079999999999984" data-type="line" data-label="" points="234.5299145299147,362.3076923076919 320,362.3076923076919" fill="none" stroke="#ef4444" stroke-linejoin="round" stroke-width="25.641025641025642"/></g><g><rect data-type="rect" data-label="top" data-x="1.9899999999987585" data-y="15.829999999999984" data-ccw-rotation-degrees="180" x="346.4957264957267" y="208.4615384615381" width="32.478632478632505" height="51.282051282051725" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999" transform="rotate(180 362.7350427350429 234.10256410256397)"/></g><g><rect data-type="rect" data-label="top" data-x="1.4899999999987588" data-y="15.829999999999984" data-ccw-rotation-degrees="180" x="261.0256410256412" y="208.4615384615381" width="32.47863247863245" height="51.282051282051725" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999" transform="rotate(180 277.26495726495745 234.10256410256397)"/></g><circle data-type="circle" data-label="" data-x="1.7399999999987577" data-y="15.079999999999984" cx="320" cy="362.3076923076919" r="38.46153846153847" fill="blue" stroke="none" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="2.4899999999987585" data-y="13.829999999999984" cx="448.2051282051284" cy="575.9829059829058" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="2.4899999999987585" data-y="14.329999999999984" cx="448.2051282051284" cy="490.5128205128203" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="2.4899999999987585" data-y="14.829999999999984" cx="448.2051282051284" cy="405.0427350427349" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="2.4899999999987585" data-y="15.329999999999984" cx="448.2051282051284" cy="319.5726495726494" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="2.4899999999987585" data-y="15.829999999999984" cx="448.2051282051284" cy="234.10256410256397" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="0.9899999999987588" data-y="15.829999999999984" cx="191.79487179487197" cy="234.10256410256397" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><circle data-type="circle" data-label="" data-x="0.48999999999875865" data-y="15.829999999999984" cx="106.32478632478649" cy="234.10256410256397" r="20.512820512820515" fill="rgba(255,0,0,0.5)" stroke="black" stroke-width="0.005849999999999999"/><text data-type="text" data-label="U22 fanout reports an existing plated hole" data-x="1.7399999999987577" data-y="16.879999999999985" x="320" y="54.6153846153843" fill="black" font-size="22.222222222222225" font-family="sans-serif" text-anchor="middle" dominant-baseline="central">U22 fanout reports an existing plated hole</text><g id="crosshair" style="display: none"><line id="crosshair-h" y1="0" y2="640" stroke="#666" stroke-width="0.5"/><line id="crosshair-v" x1="0" x2="640" stroke="#666" stroke-width="0.5"/><text id="coordinates" font-family="monospace" font-size="12" fill="#666"></text></g><script><![CDATA[
+              document.currentScript.parentElement.addEventListener('mousemove', (e) => {
+                const svg = e.currentTarget;
+                const rect = svg.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const crosshair = svg.getElementById('crosshair');
+                const h = svg.getElementById('crosshair-h');
+                const v = svg.getElementById('crosshair-v');
+                const coords = svg.getElementById('coordinates');
+                
+                crosshair.style.display = 'block';
+                h.setAttribute('x1', '0');
+                h.setAttribute('x2', '640');
+                h.setAttribute('y1', y);
+                h.setAttribute('y2', y);
+                v.setAttribute('x1', x);
+                v.setAttribute('x2', x);
+                v.setAttribute('y1', '0');
+                v.setAttribute('y2', '640');
+
+                // Calculate real coordinates using inverse transformation
+                const matrix = {"a":170.94017094017096,"c":0,"e":22.564102564314908,"b":0,"d":-170.94017094017096,"f":2940.0854700854675};
+                // Manually invert and apply the affine transform
+                // Since we only use translate and scale, we can directly compute:
+                // x' = (x - tx) / sx
+                // y' = (y - ty) / sy
+                const sx = matrix.a;
+                const sy = matrix.d;
+                const tx = matrix.e; 
+                const ty = matrix.f;
+                const realPoint = {
+                  x: (x - tx) / sx,
+                  y: (y - ty) / sy // Flip y back since we used negative scale
+                }
+                
+                coords.textContent = `(${realPoint.x.toFixed(2)}, ${realPoint.y.toFixed(2)})`;
+                coords.setAttribute('x', (x + 5).toString());
+                coords.setAttribute('y', (y - 5).toString());
+              });
+              document.currentScript.parentElement.addEventListener('mouseleave', () => {
+                document.currentScript.parentElement.getElementById('crosshair').style.display = 'none';
+              });
+            ]]></script></svg>
