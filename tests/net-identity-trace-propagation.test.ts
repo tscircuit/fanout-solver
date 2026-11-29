@@ -68,6 +68,15 @@ test("propagates electrical net identity across supplied bridge traces and plane
     true,
   )
 
+  const gndPadA: Obstacle = {
+    obstacleId: "gnd-pad-a",
+    type: "rect",
+    center: { x: -1, y: 0 },
+    width: 0.3,
+    height: 0.3,
+    layers: ["top"],
+    connectedTo: ["GND_A", "subcircuit_connectivity_map_key_gnd"],
+  }
   const gndPadB: Obstacle = {
     obstacleId: "gnd-pad-b",
     type: "rect",
@@ -77,31 +86,24 @@ test("propagates electrical net identity across supplied bridge traces and plane
     layers: ["top"],
     connectedTo: ["GND_B", "subcircuit_connectivity_map_key_gnd"],
   }
+  const gndSourcePoint = { x: -1, y: 0, layer: "top", pointId: "gnd_pt_a" }
+  const gndTargetPoint = {
+    x: -1,
+    y: 0,
+    layer: "inner1",
+    pointId: "gnd_plane_a",
+  }
   const outputSrj = buildOutputSimpleRouteJson({
     inputSrj: {
       layerCount: 4,
       minTraceWidth: 0.1,
       bounds: { minX: -5, maxX: 5, minY: -5, maxY: 5 },
-      obstacles: [
-        {
-          obstacleId: "gnd-pad-a",
-          type: "rect",
-          center: { x: -1, y: 0 },
-          width: 0.3,
-          height: 0.3,
-          layers: ["top"],
-          connectedTo: ["GND_A", "subcircuit_connectivity_map_key_gnd"],
-        },
-        gndPadB,
-      ],
+      obstacles: [gndPadA, gndPadB],
       connections: [
         {
           name: "GND_A",
           netConnectionName: "GND",
-          pointsToConnect: [
-            { x: -1, y: 0, layer: "top", pointId: "gnd_pt_a" },
-            { x: -1, y: 0, layer: "inner1", pointId: "gnd_plane_a" },
-          ],
+          pointsToConnect: [gndSourcePoint, gndTargetPoint],
         },
         {
           name: "GND_B",
@@ -116,10 +118,14 @@ test("propagates electrical net identity across supplied bridge traces and plane
     layerNames: ["top", "inner1", "inner2", "bottom"],
     plans: [
       {
+        busId: "bus-gnd",
         connectionName: "GND_A",
         connectionIndex: 0,
         sourcePointIndex: 0,
+        sourcePoint: gndSourcePoint,
+        sourceObstacle: gndPadA,
         sourceLayer: "top",
+        targetPoint: gndTargetPoint,
         targetLayer: "inner1",
         direction: "left",
         exitPoint: { x: -1.3, y: 0 },
@@ -156,6 +162,7 @@ test("propagates electrical net identity across supplied bridge traces and plane
             { route_type: "wire", x: -1.3, y: 0, width: 0.1, layer: "inner1" },
           ],
         },
+        length: 0.3,
       },
     ],
   })
