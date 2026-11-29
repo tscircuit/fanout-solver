@@ -13,7 +13,7 @@ export function sourceOriginRouteIsSelfClear(params: {
   viaDiameter: number
   clearance: number
 }): boolean {
-  const { points, topZ, traceWidth, viaDiameter, clearance } = params
+  const { points, traceWidth, viaDiameter, clearance } = params
   const segments: {
     a: Point2D
     b: Point2D
@@ -33,16 +33,19 @@ export function sourceOriginRouteIsSelfClear(params: {
       run++
     } else if (distance(a, b) > 1e-9) segments.push({ a, b, z: a.z, edge, run })
   }
-  // Distinct TOP runs are separated by real layer transitions, so they have
-  // no contiguous local join to exempt. A return cannot touch the old prefix.
-  const top = segments.filter((segment) => segment.z === topZ)
-  for (let i = 0; i < top.length; i++)
-    for (let j = i + 1; j < top.length; j++) {
-      const a = top[i]!,
-        b = top[j]!
+  // Distinct same-layer runs are separated by real layer transitions, so they
+  // have no contiguous local join to exempt. A return cannot touch an earlier run.
+  for (const [index, firstSegment] of segments.entries())
+    for (const secondSegment of segments.slice(index + 1)) {
       if (
-        a.run !== b.run &&
-        distanceSegmentToSegment(a.a, a.b, b.a, b.b) <
+        firstSegment.z === secondSegment.z &&
+        firstSegment.run !== secondSegment.run &&
+        distanceSegmentToSegment(
+          firstSegment.a,
+          firstSegment.b,
+          secondSegment.a,
+          secondSegment.b,
+        ) <
           traceWidth + clearance - 1e-9
       )
         return false
