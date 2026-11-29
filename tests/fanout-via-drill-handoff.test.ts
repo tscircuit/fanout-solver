@@ -14,9 +14,8 @@ test("the iCE/Pi U22 fanout declares whether its via still needs drilling", asyn
   const newObstacles = output.obstacles.slice(routeParams.srj.obstacles.length)
   expect(newObstacles).toHaveLength(1)
   const [via] = newObstacles
-  const requiresDrill =
-    "representsFutureVia" in via && via.representsFutureVia === true
-  expect(requiresDrill).toBe(false)
+  const requiresDrill = via.representsFutureVia === true
+  expect(requiresDrill).toBe(true)
 
   const nearbyPads = routeParams.bus.componentObstacles.filter(
     (pad) =>

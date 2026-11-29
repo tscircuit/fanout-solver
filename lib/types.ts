@@ -11,6 +11,10 @@ import type { RoutedCopperDrcReport } from "./validate-routed-copper-drc"
 
 // Backport shared SRJ rules missing from the pinned autorouter's declarations.
 declare module "@tscircuit/capacity-autorouter" {
+  interface Obstacle {
+    representsFutureVia?: boolean
+  }
+
   interface SimpleRouteJson {
     minViaHoleEdgeToViaHoleEdgeClearance?: number
     minPlatedHoleDrillEdgeToDrillEdgeClearance?: number

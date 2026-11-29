@@ -27,6 +27,7 @@ function createViaObstacle(
           : `${outputIds.viaObstacleId}:${viaIndex}`,
     type: "rect",
     center: via.center,
+    representsFutureVia: true,
     width: via.diameter,
     height: via.diameter,
     layers: via.spanLayers,
