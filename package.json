@@ -31,6 +31,7 @@
     "typecheck": "bunx tsc --noEmit && bunx tsc --project tsconfig.lib.json && bunx tsc --project tsconfig.lib.json --noImplicitAny false",
     "test": "bun test",
     "benchmark": "bun benchmarks/run-benchmark.ts",
+    "repro:controller-ground-planes": "bun scripts/run-controller-ground-plane-repro.ts",
     "generate:repro04": "bun scripts/generate-repro/generate-repro04.tsx",
     "generate:dataset31": "bun scripts/generate-repro/generate-dataset31.tsx",
     "render:dataset": "bun scripts/render-dataset-pngs.ts",

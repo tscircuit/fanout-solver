@@ -1,4 +1,6 @@
 {
+  // The full-circuit integration source uses the selected Core checkout's JSX types.
+  "exclude": ["repros/controller-ground-plane-contact/circuit.tsx"],
   "compilerOptions": {
     // Environment setup & latest features
     "lib": ["ESNext", "DOM"],
