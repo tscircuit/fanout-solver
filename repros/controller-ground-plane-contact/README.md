@@ -23,9 +23,14 @@ bun run repro:controller-ground-planes --core ../core --out /tmp/controller-grou
 ```
 
 The command writes `input.srj.json`, `circuit.json`, `pcb.svg`, and `result.json`
-before checking the result. Before the solver fix it exits nonzero with missing
-ground vias; with the fix it asserts all 22 pads, five through vias, both pours,
+before checking the result. It asserts all 22 pads, five through vias, both pours,
 the source-side target layers, and no Circuit JSON errors.
+
+The original reproduction commit `0870597` emits zero vias with the old solver.
+Current upstream main already handles that via case, so the full circuit is now
+a passing regression control. The remaining expected failure is the separate
+`tests/plane-drop-source-pour-contact.test.ts` case: a source-layer ground stub
+crossing a same-net pour identified by its electrical net rather than trace ID.
 
 The checked-in [PCB snapshot](./pcb.svg) is rendered by this full-source runner.
 The generated `tsconfig.json` uses the selected Core checkout's JSX definitions:
