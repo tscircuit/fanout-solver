@@ -1,0 +1,189 @@
+{
+  "solverParams": {
+    "layerCount": 4,
+    "minTraceWidth": 0.1,
+    "minViaHoleDiameter": 0.2,
+    "minViaPadDiameter": 0.45,
+    "minTraceToPadEdgeClearance": 0.1,
+    "minViaHoleEdgeToViaHoleEdgeClearance": 0.2,
+    "allowViaInPad": false,
+    "bounds": {
+      "minX": 1.34,
+      "maxX": 4.64,
+      "minY": 10.68,
+      "maxY": 13.98
+    },
+    "connections": [
+      {
+        "name": "C4",
+        "netConnectionName": "GND",
+        "pointsToConnect": [
+          {
+            "layer": "top",
+            "pointId": "C4-port",
+            "x": 2.99,
+            "y": 12.33
+          }
+        ]
+      }
+    ],
+    "obstacles": [
+      {
+        "obstacleId": "U22.B3",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 3.49,
+          "y": 11.83
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["H3_eMMC_D4"]
+      },
+      {
+        "obstacleId": "U22.B4",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 2.99,
+          "y": 11.83
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["H3_eMMC_D5"]
+      },
+      {
+        "obstacleId": "U22.C3",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 3.49,
+          "y": 12.33
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": []
+      },
+      {
+        "obstacleId": "U22.C4",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 2.99,
+          "y": 12.33
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["GND", "C4", "C4-port"]
+      },
+      {
+        "obstacleId": "U22.C5",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 2.49,
+          "y": 12.33
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": []
+      },
+      {
+        "obstacleId": "U22.D3",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 3.49,
+          "y": 12.83
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": []
+      },
+      {
+        "obstacleId": "U22.D4",
+        "componentId": "U22",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 2.99,
+          "y": 12.83
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": []
+      },
+      {
+        "obstacleId": "C120.pin2",
+        "componentId": "C120",
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 2.49,
+          "y": 13.56
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "cornerRadius": 0.14,
+        "connectedTo": ["VCC_3V3_IO"]
+      },
+      {
+        "obstacleId": "R50.pin2",
+        "componentId": "R50",
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 1.9,
+          "y": 11.72
+        },
+        "width": 0.54,
+        "height": 0.64,
+        "cornerRadius": 0.135,
+        "connectedTo": ["H3_eMMC_CMD"]
+      },
+      {
+        "obstacleId": "C116.pin2",
+        "componentId": "C116",
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 2.06,
+          "y": 12.66
+        },
+        "width": 0.56,
+        "height": 0.62,
+        "cornerRadius": 0.14,
+        "connectedTo": ["GND"]
+      }
+    ]
+  },
+  "solverOptions": {
+    "buses": [
+      {
+        "busId": "C4",
+        "connectionNames": ["C4"],
+        "termination": {
+          "type": "plane",
+          "layer": "inner1"
+        }
+      }
+    ],
+    "busDirections": {
+      "C4": "up"
+    },
+    "allowBlindAndBuriedVias": false
+  }
+}
