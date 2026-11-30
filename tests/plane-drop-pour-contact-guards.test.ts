@@ -6,7 +6,7 @@ import {
 } from "lib/route-bus"
 import { createCapacitorPlaneContact } from "./fixtures/capacitor-plane-contact"
 
-test("plane-pour contact preserves physical pad and foreign or unknown copper clearance across the whole barrel", () => {
+test("plane-pour contact preserves physical pad and foreign or unknown terminal-pour clearance", () => {
   const { inputSrj, plan, rules } = createCapacitorPlaneContact()
   expect(fanoutPlansAreClear({ ...rules, plans: [plan] })).toBe(true)
   const blockers: Obstacle[] = [
@@ -23,12 +23,12 @@ test("plane-pour contact preserves physical pad and foreign or unknown copper cl
     },
     {
       type: "rect",
-      obstacleId: "inner4-power-plane",
+      obstacleId: "inner1-power-plane",
       isCopperPour: true,
       center: { x: 0, y: 0 },
       width: 6,
       height: 3,
-      layers: ["inner4"],
+      layers: ["inner1"],
       connectedTo: ["VDD"],
     },
     {
@@ -38,7 +38,7 @@ test("plane-pour contact preserves physical pad and foreign or unknown copper cl
       center: { x: 1, y: 0 },
       width: 0.5,
       height: 0.5,
-      layers: ["inner4"],
+      layers: ["inner1"],
       connectedTo: [],
     },
     // A matching net permits pour contact, not a stub crossing a physical pad.
@@ -70,4 +70,27 @@ test("plane-pour contact preserves physical pad and foreign or unknown copper cl
       false,
     )
   }
+})
+
+test("a through via may cross an intermediate foreign pour using an antipad", () => {
+  const { inputSrj, plan, rules } = createCapacitorPlaneContact()
+  const srj = {
+    ...inputSrj,
+    obstacles: [
+      ...inputSrj.obstacles,
+      {
+        type: "rect" as const,
+        isCopperPour: true,
+        center: { x: 1, y: 0 },
+        width: 6,
+        height: 3,
+        layers: ["inner4"],
+        connectedTo: ["VDD"],
+      },
+    ],
+  }
+  expect(fanoutPlansAreClear({ ...rules, srj, plans: [plan] })).toBe(true)
+  expect(createFanoutPlanClearanceValidator({ ...rules, srj })([plan])).toBe(
+    true,
+  )
 })

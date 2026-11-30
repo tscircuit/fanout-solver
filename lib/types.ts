@@ -9,6 +9,14 @@ import type {
 import type { OriginalEndpointConnectivityReport } from "./validate-original-endpoint-connectivity"
 import type { RoutedCopperDrcReport } from "./validate-routed-copper-drc"
 
+// Backport shared SRJ rules missing from the pinned autorouter's declarations.
+declare module "@tscircuit/capacity-autorouter" {
+  interface SimpleRouteJson {
+    minViaHoleEdgeToViaHoleEdgeClearance?: number
+    minPlatedHoleDrillEdgeToDrillEdgeClearance?: number
+  }
+}
+
 type CapacityRoutePoint = SimplifiedPcbTrace["route"][number]
 
 export type FanoutViaRoutePoint = Extract<
@@ -328,13 +336,17 @@ export interface PreparedConnection {
   exitTargetPoint?: Point2D & { readonly layer?: string }
   /** Whether the caller supplied the layered handoff metadata needed to coordinate winding. */
   hasExplicitLayeredExitTarget?: boolean
+  readonly hasExplicitExitTarget?: boolean
 }
 
 export interface PreparedBus {
+  /** Requested conductor width shared by every connection in the bus. */
+  traceWidth?: number
   busId: string
   /** Maximum permitted routed copper length difference in millimeters. */
   maxLengthSkew?: number
   direction: FanoutDirection
+  readonly requestedDirection?: FanoutDirection
   preferredExit?: FanoutBorderTarget
   /** Explicit final boundary edge. Omitted for legacy direction-based exits. */
   exitEdge?: FanoutEdge

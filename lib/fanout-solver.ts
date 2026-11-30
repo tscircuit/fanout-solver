@@ -1,3 +1,4 @@
+import { routeRemainingPlaneBuses } from "./route-remaining-plane-buses"
 import { shouldUseSourceOriginRouting } from "./route-source-origin-buses"
 import { preparePeripheralSourceReservations } from "./prepare-peripheral-source-reservations"
 import { routePeripheralBusesSteps } from "./route-peripheral-buses"
@@ -365,14 +366,13 @@ function getLayerLoadPenaltyWeight(config: ResolvedFanoutConfig): number {
 }
 
 function comparePlaneRoutingPriority(
-  first: PreparedBus,
-  second: PreparedBus,
-  allowBlindAndBuriedVias: boolean,
+  { first, second }: { first: PreparedBus; second: PreparedBus },
+  planesFirst: boolean,
 ): number {
   const planeDifference =
     Number(first.termination.type === "plane") -
     Number(second.termination.type === "plane")
-  return allowBlindAndBuriedVias ? -planeDifference : planeDifference
+  return planesFirst ? -planeDifference : planeDifference
 }
 
 function getPlanViaCount(plans: readonly FanoutRoutePlan[]): number {
@@ -5708,6 +5708,11 @@ export class FanoutSolver extends BaseSolver {
       })
       yield
     }
+    // The deep-first pass tries the opposite plane/signal order.
+    const planesFirst =
+      routingStrategy === "deep-first"
+        ? !this.config.allowBlindAndBuriedVias
+        : this.config.allowBlindAndBuriedVias
     const busesInRoutingOrder = [...this.preparedBuses].sort((a, b) => {
       const aUsesCoordinatedWinding = busUsesCoordinatedWinding(a)
       const bUsesCoordinatedWinding = busUsesCoordinatedWinding(b)
@@ -5718,11 +5723,7 @@ export class FanoutSolver extends BaseSolver {
         busLayerAssignments[b.busId] ?? "",
       )
       return (
-        comparePlaneRoutingPriority(
-          a,
-          b,
-          this.config.allowBlindAndBuriedVias,
-        ) ||
+        comparePlaneRoutingPriority({ first: a, second: b }, planesFirst) ||
         Number(bUsesCoordinatedWinding) - Number(aUsesCoordinatedWinding) ||
         (aUsesCoordinatedWinding && bUsesCoordinatedWinding
           ? bLayerIndex - aLayerIndex
@@ -5820,12 +5821,22 @@ export class FanoutSolver extends BaseSolver {
       // prefix belonging to a different bus and duplicate or drop plans when
       // buses contain multiple connections. Include the bus identity so the
       // cache remains valid for grouped power/signal lanes.
+      const failedRoutingPrefixKey = `${routingPrefixKey}${bus.busId.length}:${bus.busId};failed;`
       routingPrefixKey += `${bus.busId.length}:${bus.busId};${targetLayer.length}:${targetLayer};`
       const cachedPrefix = this.routingPrefixCache.get(routingPrefixKey)
       if (cachedPrefix) {
         plans = [...cachedPrefix.plans]
         failedBusIds = [...cachedPrefix.failedBusIds]
-        blockingBusCounts = new Map(cachedPrefix.blockingBusCounts)
+        // Replay this bus's blockers without replacing earlier failures' counts.
+        for (const [blockingBusId, count] of cachedPrefix.blockingBusCounts) {
+          blockingBusCounts.set(
+            blockingBusId,
+            (blockingBusCounts.get(blockingBusId) ?? 0) + count,
+          )
+        }
+        if (failedBusIds.includes(bus.busId)) {
+          routingPrefixKey = failedRoutingPrefixKey
+        }
         this.setInProgressPlans({
           phase: "route-assignment",
           plans,
@@ -5838,7 +5849,7 @@ export class FanoutSolver extends BaseSolver {
         continue
       }
       const currentBusBlockingCounts = new Map<string, number>()
-      const busPlans = routeBus({
+      const routeParams = {
         srj: this.routingSrj,
         bus,
         targetLayer,
@@ -5853,7 +5864,22 @@ export class FanoutSolver extends BaseSolver {
         allowSameNetMerges: this.config.allowSameNetMerges,
         staticClearanceCache: this.routeStaticClearanceCache,
         blockingBusCounts: currentBusBlockingCounts,
-      })
+      }
+      let busPlans = routeBus(routeParams)
+      const canRetryHeading =
+        !busPlans &&
+        bus.termination.type === "boundary" &&
+        !bus.requestedDirection &&
+        !bus.preferredExit &&
+        !bus.exitEdge &&
+        !bus.connections.some((connection) => connection.hasExplicitExitTarget)
+      if (canRetryHeading) {
+        for (const direction of ["left", "right", "up", "down"] as const) {
+          if (direction === bus.direction) continue
+          busPlans = routeBus({ ...routeParams, bus: { ...bus, direction } })
+          if (busPlans) break
+        }
+      }
       if (!busPlans) {
         failedBusIds.push(bus.busId)
         for (const [blockingBusId, count] of currentBusBlockingCounts) {
@@ -5868,8 +5894,12 @@ export class FanoutSolver extends BaseSolver {
       this.routingPrefixCache.set(routingPrefixKey, {
         plans: [...plans],
         failedBusIds: [...failedBusIds],
-        blockingBusCounts: new Map(blockingBusCounts),
+        blockingBusCounts: busPlans
+          ? new Map()
+          : new Map(currentBusBlockingCounts),
       })
+      // A checked failure adds no copper, so its layer cannot affect later routes.
+      if (!busPlans) routingPrefixKey = failedRoutingPrefixKey
       this.setInProgressPlans({
         phase: "route-assignment",
         plans,
@@ -5931,15 +5961,17 @@ export class FanoutSolver extends BaseSolver {
         blockingBusCounts.clear()
       }
     }
-    let outputSrj = buildOutputSimpleRouteJson({
-      inputSrj: this.inputSrj,
-      plans,
-      layerNames: this.config.layerNames,
-    })
-    const validation =
+    let outputSrj =
       plans.length === this.inputSrj.connections.length
-        ? this.validateCompletePlans(plans, outputSrj)
-        : null
+        ? buildOutputSimpleRouteJson({
+            inputSrj: this.inputSrj,
+            plans,
+            layerNames: this.config.layerNames,
+          })
+        : undefined
+    const validation = outputSrj
+      ? this.validateCompletePlans(plans, outputSrj)
+      : null
     if (validation && !validation.valid) {
       // Every route-producing strategy must pass the same final layer-aware,
       // same-net-aware copper validation before it can be scored as complete.
@@ -5947,11 +5979,7 @@ export class FanoutSolver extends BaseSolver {
       plans = []
       failedBusIds = this.preparedBuses.map((bus) => bus.busId)
       blockingBusCounts.clear()
-      outputSrj = buildOutputSimpleRouteJson({
-        inputSrj: this.inputSrj,
-        plans,
-        layerNames: this.config.layerNames,
-      })
+      outputSrj = undefined
     }
 
     const routedBusCount = this.preparedBuses.length - failedBusIds.length
@@ -5983,6 +6011,11 @@ export class FanoutSolver extends BaseSolver {
       plans,
       strategy: routingStrategy,
     })
+    const outputParams = {
+      inputSrj: this.inputSrj,
+      plans,
+      layerNames: this.config.layerNames,
+    }
     return {
       summary,
       plans,
@@ -5993,7 +6026,9 @@ export class FanoutSolver extends BaseSolver {
       blockingBusIds: [...blockingBusCounts.entries()]
         .toSorted(([, firstCount], [, secondCount]) => secondCount - firstCount)
         .map(([busId]) => busId),
-      outputSrj,
+      get outputSrj() {
+        return (outputSrj ??= buildOutputSimpleRouteJson(outputParams))
+      },
     }
   }
 
@@ -6092,8 +6127,7 @@ export class FanoutSolver extends BaseSolver {
             this.config.escapeLayers.length)
       return (
         comparePlaneRoutingPriority(
-          a,
-          b,
+          { first: a, second: b },
           this.config.allowBlindAndBuriedVias,
         ) ||
         Number(bUsesCoordinatedWinding) - Number(aUsesCoordinatedWinding) ||
@@ -6639,7 +6673,45 @@ export class FanoutSolver extends BaseSolver {
     return assignment
   }
 
+  private routeBestRemainingPlaneBuses(): void {
+    const best = this.bestAttempt
+    if (!best || this.hasCompleteBestAttempt()) return
+    const attempt = routeRemainingPlaneBuses({
+      ...this.config,
+      srj: this.routingSrj,
+      buses: this.preparedBuses,
+      attempt: best,
+      staticClearanceCache: this.routeStaticClearanceCache,
+    })
+    if (attempt === best) return
+    const complete = attempt.plans.length === this.inputSrj.connections.length
+    const plans = complete
+      ? this.normalizeCompletePlanCorners(attempt.plans)
+      : attempt.plans
+    if (!plans) return
+    const outputSrj = buildOutputSimpleRouteJson({
+      inputSrj: this.inputSrj,
+      plans,
+      layerNames: this.config.layerNames,
+    })
+    if (complete && !this.validateCompletePlans(plans, outputSrj).valid) return
+    const summaryIndex = this.attempts.indexOf(best.summary)
+    if (summaryIndex < 0) throw new Error("Best fanout assignment is missing")
+    const routeCostChange =
+      plans.reduce((cost, plan) => cost + plan.length, 0) -
+      attempt.plans.reduce((cost, plan) => cost + plan.length, 0) +
+      (getPlanViaCount(plans) - getPlanViaCount(attempt.plans)) * 0.1
+    const summary = {
+      ...attempt.summary,
+      score: attempt.summary.score + routeCostChange,
+    }
+    this.attempts[summaryIndex] = summary
+    this.bestAttempt = { plans, outputSrj, summary }
+    this.setInProgressPlans({ phase: "complete-plane-drops", plans })
+  }
+
   private finishWithoutAnotherAssignment(): void {
+    this.routeBestRemainingPlaneBuses()
     if (this.hasCompleteBestAttempt()) {
       this.completeBestAttemptEndpoints()
       this.solved = true
@@ -6880,7 +6952,7 @@ export class FanoutSolver extends BaseSolver {
       ),
       busLayerAssignments: this.bestAttempt.summary.busLayerAssignments,
       busDirections: Object.fromEntries(
-        this.preparedBuses.map((bus) => [bus.busId, bus.direction]),
+        this.bestAttempt.plans.map((plan) => [plan.busId, plan.direction]),
       ),
       attempts: [...this.attempts],
       validation,
