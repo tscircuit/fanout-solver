@@ -5,9 +5,10 @@ import { FanoutSolver } from "lib/fanout-solver"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 import capturedInput from "./fixtures/six-layer-controller-ground-planes.json"
 
-// Native SRJ captured before fanout from core's six-layer QFN controller and
-// double-sided 0402/0603 decoupling repro. Preserve all pads and both pours.
-// TSX: https://github.com/tscircuit/core/blob/fdd902c91c99e54627987027086657009cb889c1/tests/repros/fanout-two-ground-planes.test.tsx
+// Generated from the complete TSX and native Core pipeline in
+// repros/controller-ground-plane-contact/circuit.tsx. Preserve every pad and pour.
+// Regenerate with: bun run repro:controller-ground-planes --core ../core
+
 const input = structuredClone(capturedInput) as SimpleRouteJson
 const solver = new FanoutSolver(input, {
   busDirections: {
