@@ -1765,16 +1765,17 @@ function addPlaneEndpointTerminal(params: {
  * This does not authorize contact with physical pads or ordinary signal routes.
  * Keep the explicit general merge option independent of that plane permission.
  */
-function planCanContactSameNetObstacle(
-  plan: FanoutRoutePlan,
+function routePlanCanContactSameNetObstacle(
+  routePlan: FanoutRoutePlan,
   obstacle: Obstacle,
   srj: SimpleRouteJson,
   allowSameNetMerges: boolean,
 ): boolean {
   return (
     (allowSameNetMerges ||
-      (plan.termination.type === "plane" && obstacle.isCopperPour === true)) &&
-    obstacleSharesElectricalNet(srj, obstacle, plan.connectionName)
+      (routePlan.termination.type === "plane" &&
+        obstacle.isCopperPour === true)) &&
+    obstacleSharesElectricalNet(srj, obstacle, routePlan.connectionName)
   )
 }
 
@@ -1800,7 +1801,12 @@ function segmentIsClearOfObstacles(params: {
     if (!obstacle.layers.includes(segment.layer)) continue
     if (obstacle.connectedTo.includes(plan.connectionName)) continue
     if (
-      planCanContactSameNetObstacle(plan, obstacle, srj, allowSameNetMerges)
+      routePlanCanContactSameNetObstacle(
+        plan,
+        obstacle,
+        srj,
+        allowSameNetMerges,
+      )
     ) {
       continue
     }
@@ -1954,7 +1960,12 @@ function planIsStaticallyClear(params: {
         continue
       }
       if (
-        planCanContactSameNetObstacle(plan, obstacle, srj, allowSameNetMerges)
+        routePlanCanContactSameNetObstacle(
+          plan,
+          obstacle,
+          srj,
+          allowSameNetMerges,
+        )
       ) {
         continue
       }
