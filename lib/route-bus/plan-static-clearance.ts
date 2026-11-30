@@ -1,3 +1,4 @@
+import { viaTouchesPlane } from "./via-touches-plane"
 import type { CopperLayer } from "./types"
 import {
   distance,
@@ -176,8 +177,16 @@ export function planIsStaticallyClear(params: {
     if (!clear) return false
   }
   for (const via of getPlanVias(plan)) {
-    const planeLayer =
-      plan.termination.type === "plane" ? plan.termination.layer : undefined
+    const plane =
+      plan.termination.type === "plane" ? plan.termination : undefined
+    if (
+      plane &&
+      (via.fromLayer === plane.layer || via.toLayer === plane.layer) &&
+      !viaTouchesPlane(via, plane)
+    )
+      return false
+
+    const planeLayer = plane?.layer
     let hasPlaneCopper = false
     let touchesPlaneCopper = false
     for (const obstacle of srj.obstacles) {

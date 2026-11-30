@@ -1,3 +1,4 @@
+import { viaTouchesPlane } from "./via-touches-plane"
 import { connectionsShareElectricalNet } from "../net-identity"
 import type { PreparedConnection, RoutedVia } from "../types"
 import { pointIsInsideBounds } from "./directions"
@@ -8,6 +9,8 @@ export function getExistingPlaneVias(
   params: RouteBusParams,
   connection: PreparedConnection,
 ): RoutedVia[] {
+  const termination = params.bus.termination
+  if (termination.type !== "plane") return []
   const vias: RoutedVia[] = []
   for (const plan of params.acceptedPlans) {
     if (
@@ -27,6 +30,7 @@ export function getExistingPlaneVias(
         via.toLayer === params.targetLayer
       if (
         terminatesOnPlane &&
+        viaTouchesPlane(via, termination) &&
         via.spanLayers.includes(connection.sourceLayer) &&
         pointIsInsideBounds(via.center, params.bus.sharedBoundary)
       ) {
