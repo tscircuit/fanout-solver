@@ -39,7 +39,7 @@ test("iCE/Pi H3 plane escapes beside the bottom capacitor pads", async () => {
     connections: [],
   })
   for (const pad of graphics.rects ?? []) {
-    pad.fill = "none"
+    pad.fill = "#94b4d540"
     pad.stroke = "#8c9eb8"
   }
   for (const pad of graphics.circles ?? []) {
