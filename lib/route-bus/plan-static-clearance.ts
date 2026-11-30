@@ -234,16 +234,20 @@ export function planIsStaticallyClear(params: {
       if (!obstacle.layers.some((layer) => via.spanLayers.includes(layer))) {
         continue
       }
+      const distanceToObstacle = distancePointToObstacle(via.center, obstacle)
       if (
         allowSameNetMerges &&
         obstacleSharesElectricalNet(srj, obstacle, plan.connectionName)
       ) {
+        // Copper may meet a same-net pad, but the drill must clear that pad.
+        if (
+          !allowsViaInPad(srj) &&
+          distanceToObstacle < via.holeDiameter / 2 - 1e-9
+        )
+          return false
         continue
       }
-      if (
-        distancePointToObstacle(via.center, obstacle) <
-        via.diameter / 2 + clearance - 1e-9
-      ) {
+      if (distanceToObstacle < via.diameter / 2 + clearance - 1e-9) {
         return false
       }
     }

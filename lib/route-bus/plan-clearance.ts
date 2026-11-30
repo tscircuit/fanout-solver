@@ -54,7 +54,8 @@ export function planIsClear(params: {
       plan,
       otherPlans,
       srj,
-      allowSameNetMerges,
+      // Shared plane copper still needs a separate drill for each new via.
+      allowSameNetMerges: allowSameNetMerges && !allowSameNetPlaneMerges,
       allowSameNetPlaneMerges,
       clearance,
       blockingBusCounts,
