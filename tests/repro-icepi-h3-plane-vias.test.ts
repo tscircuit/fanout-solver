@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
+import { distancePointToObstacle } from "lib/geometry"
 import type { AssignmentAttempt, FanoutSolverOptions } from "lib/types"
 import { validateOriginalEndpointConnectivity } from "lib/validate-original-endpoint-connectivity"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
@@ -39,6 +40,17 @@ test("iCE/Pi H3 plane escapes beside the bottom capacitor pads", async () => {
       allowBlindAndBuriedVias: false,
     }),
   ).toMatchObject({ valid: true, issues: [] })
+
+  for (const trace of attempt.outputSrj.traces ?? []) {
+    for (const point of trace.route) {
+      if (point.route_type !== "via") continue
+      for (const pad of solverParams.obstacles) {
+        expect(distancePointToObstacle(point, pad)).toBeGreaterThanOrEqual(
+          point.via_hole_diameter! / 2 - 1e-9,
+        )
+      }
+    }
+  }
 
   const graphics = visualizeSimpleRouteJson({
     ...attempt.outputSrj,
