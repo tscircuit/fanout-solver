@@ -1,3 +1,4 @@
+import { rerouteBlockedPlaneBusesFirst } from "./reroute-blocked-plane-buses-first"
 import { routeRemainingPlaneBuses } from "./route-remaining-plane-buses"
 import { shouldUseSourceOriginRouting } from "./route-source-origin-buses"
 import { preparePeripheralSourceReservations } from "./prepare-peripheral-source-reservations"
@@ -6676,18 +6677,36 @@ export class FanoutSolver extends BaseSolver {
   private routeBestRemainingPlaneBuses(): void {
     const best = this.bestAttempt
     if (!best || this.hasCompleteBestAttempt()) return
-    const attempt = routeRemainingPlaneBuses({
+    const planeRouting = {
       ...this.config,
       srj: this.routingSrj,
       buses: this.preparedBuses,
-      attempt: best,
       staticClearanceCache: this.routeStaticClearanceCache,
+    }
+    const direct = routeRemainingPlaneBuses({ ...planeRouting, attempt: best })
+    this.acceptPlaneBusRepair(direct)
+    const remaining = this.bestAttempt!
+    if (remaining.summary.failedBusIds.length === 0) return
+    const rerouted = rerouteBlockedPlaneBusesFirst({
+      ...planeRouting,
+      plans: remaining.plans,
+      failedBusIds: remaining.summary.failedBusIds,
     })
-    if (attempt === best) return
-    const complete = attempt.plans.length === this.inputSrj.connections.length
+    if (rerouted)
+      this.acceptPlaneBusRepair({ plans: rerouted, failedBusIds: [] })
+  }
+
+  private acceptPlaneBusRepair(repair: {
+    plans: AssignmentAttempt["plans"]
+    failedBusIds: FanoutAttemptSummary["failedBusIds"]
+  }): void {
+    const best = this.bestAttempt!
+    const addedConnectionCount = repair.plans.length - best.plans.length
+    if (addedConnectionCount <= 0) return
+    const complete = repair.plans.length === this.inputSrj.connections.length
     const plans = complete
-      ? this.normalizeCompletePlanCorners(attempt.plans)
-      : attempt.plans
+      ? this.normalizeCompletePlanCorners(repair.plans)
+      : repair.plans
     if (!plans) return
     const outputSrj = buildOutputSimpleRouteJson({
       inputSrj: this.inputSrj,
@@ -6697,13 +6716,22 @@ export class FanoutSolver extends BaseSolver {
     if (complete && !this.validateCompletePlans(plans, outputSrj).valid) return
     const summaryIndex = this.attempts.indexOf(best.summary)
     if (summaryIndex < 0) throw new Error("Best fanout assignment is missing")
+    const addedBusCount =
+      best.summary.failedBusIds.length - repair.failedBusIds.length
     const routeCostChange =
       plans.reduce((cost, plan) => cost + plan.length, 0) -
-      attempt.plans.reduce((cost, plan) => cost + plan.length, 0) +
-      (getPlanViaCount(plans) - getPlanViaCount(attempt.plans)) * 0.1
+      best.plans.reduce((cost, plan) => cost + plan.length, 0) +
+      (getPlanViaCount(plans) - getPlanViaCount(best.plans)) * 0.1
     const summary = {
-      ...attempt.summary,
-      score: attempt.summary.score + routeCostChange,
+      ...best.summary,
+      routedConnectionCount: plans.length,
+      routedBusCount: best.summary.routedBusCount + addedBusCount,
+      failedBusIds: repair.failedBusIds,
+      score:
+        best.summary.score -
+        addedConnectionCount * 1_000_000 -
+        addedBusCount * 100_000 +
+        routeCostChange,
     }
     this.attempts[summaryIndex] = summary
     this.bestAttempt = { plans, outputSrj, summary }

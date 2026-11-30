@@ -3,6 +3,7 @@ import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
 import type { AssignmentAttempt, FanoutSolverOptions } from "lib/types"
+import { validateOriginalEndpointConnectivity } from "lib/validate-original-endpoint-connectivity"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 
@@ -23,7 +24,13 @@ test("iCE/Pi H3 plane escapes beside the bottom capacitor pads", async () => {
   solver.solve()
 
   const attempt = Reflect.get(solver, "bestAttempt") as AssignmentAttempt
-  expect(attempt.plans).toHaveLength(3)
+  expect(solver.solved).toBe(true)
+  expect(
+    validateOriginalEndpointConnectivity({
+      inputSrj: solverParams,
+      routedSrj: solver.getOutput().simpleRouteJson,
+    }),
+  ).toMatchObject({ valid: true, connectedConnectionCount: 4 })
   expect(
     validateRoutedCopperDrc({
       inputSrj: solverParams,
@@ -31,7 +38,7 @@ test("iCE/Pi H3 plane escapes beside the bottom capacitor pads", async () => {
       clearance: solver.config.clearance,
       allowBlindAndBuriedVias: false,
     }),
-  ).toMatchObject({ valid: true, checkedViaCount: 2, issues: [] })
+  ).toMatchObject({ valid: true, issues: [] })
 
   const graphics = visualizeSimpleRouteJson({
     ...attempt.outputSrj,
