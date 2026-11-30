@@ -49,9 +49,7 @@ export function planIsClearOfPlans(params: {
   const planVias = getPlanVias(plan)
   for (const otherPlan of otherPlans) {
     if (
-      // Plane drops share copper while keeping separate drill holes clear.
       allowSameNetMerges &&
-      !allowSameNetPlaneMerges &&
       connectionsShareElectricalNet(
         srj,
         plan.connectionName,
