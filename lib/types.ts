@@ -124,6 +124,8 @@ export type FanoutBusTermination =
   | {
       type: "plane"
       layer: string
+      /** Same-net pour boundaries on this layer, in board coordinates. */
+      outlines?: readonly (readonly Point2D[])[]
     }
 
 export interface FanoutBusSpec extends SimpleRouteBus {

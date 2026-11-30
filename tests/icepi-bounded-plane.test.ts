@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { isPointInsidePolygon } from "@tscircuit/math-utils"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
@@ -24,13 +25,20 @@ test("iCE/Pi U1 ball U11 and its bounded 1.5 V pour on inner2", async () => {
   solver.solve()
   expect(solver.solved).toBe(true)
 
+  const { fanoutTraces, planeTerminations } = solver.getOutput()
+  const [outline] = options.buses[0].termination.outlines
+  expect(planeTerminations).toHaveLength(1)
+  expect(isPointInsidePolygon(planeTerminations[0]!.via!.center, outline)).toBe(
+    true,
+  )
+
   const graphics = visualizeSimpleRouteJson({
     ...simpleRouteJson,
-    traces: solver.getOutput().fanoutTraces,
+    traces: fanoutTraces,
   })
   graphics.polygons = [
     {
-      points: options.buses[0].termination.outlines[0],
+      points: outline,
       fill: "rgba(22,163,74,0.16)",
       stroke: "#15803d",
       strokeWidth: 0.018,

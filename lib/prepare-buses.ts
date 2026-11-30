@@ -623,21 +623,32 @@ export function resolveAvailableBoundaryRegions(
 
 function resolveTermination(
   busId: string,
-  value: FanoutBusTermination | undefined,
+  termination: FanoutBusTermination | undefined,
 ): FanoutBusTermination {
-  if (value === undefined || value.type === "boundary") {
+  if (termination === undefined || termination.type === "boundary") {
     return { type: "boundary" }
   }
   if (
-    value.type !== "plane" ||
-    typeof value.layer !== "string" ||
-    value.layer.length === 0
+    termination.type !== "plane" ||
+    typeof termination.layer !== "string" ||
+    termination.layer.length === 0
   ) {
     throw new Error(
       `FanoutSolver: bus "${busId}" has an invalid termination target`,
     )
   }
-  return { type: "plane", layer: value.layer }
+  if (
+    termination.outlines?.some(
+      (outline) =>
+        outline.length < 3 ||
+        outline.some(
+          (point) => !Number.isFinite(point.x) || !Number.isFinite(point.y),
+        ),
+    )
+  ) {
+    throw new Error(`FanoutSolver: bus "${busId}" has an invalid plane outline`)
+  }
+  return termination
 }
 
 function resolveBusSpecs(
