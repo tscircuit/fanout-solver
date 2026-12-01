@@ -410,7 +410,8 @@ function normalizePlaneSourcePath(
   if (!source?.sourceObstacle) return null
   const firstVia = plan.trace.route.findIndex((p) => p.route_type === "via")
   if (firstVia < 1) return null
-  const { inputSrj, traceWidth, clearance, layerNames } = params
+  const { inputSrj, clearance, layerNames } = params
+  const traceWidth = sourceSegments[0]!.width
   // Plane drops are already joined by their declared plane. Preserve the
   // routing stage's permission to reuse that net's existing copper, while
   // keeping signal branches and the plan's own returning arms separate.

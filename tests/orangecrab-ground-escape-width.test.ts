@@ -22,9 +22,17 @@ test("OrangeCrab ground fanout with a source escape wider than the board default
   const solver = new FanoutSolver(input, options)
   solver.solve()
 
-  expect(solver.failed).toBe(true)
-  expect(solver.error).toContain("does not encode its declared route segments")
-  const graphics = visualizeSimpleRouteJson(input)
+  expect(solver.solved).toBe(true)
+  const { fanoutTraces } = solver.getOutput()
+  expect(fanoutTraces).toHaveLength(input.connections.length)
+  for (const trace of fanoutTraces) {
+    const widths = trace.route.flatMap((point) =>
+      point.route_type === "wire" ? [point.width] : [],
+    )
+    expect(new Set(widths)).toEqual(new Set([0.089]))
+  }
+
+  const graphics = visualizeSimpleRouteJson({ ...input, traces: fanoutTraces })
   await expect(getSvgFromGraphicsObject(graphics)).toMatchSvgSnapshot(
     import.meta.path,
   )
