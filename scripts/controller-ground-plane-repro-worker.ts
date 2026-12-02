@@ -6,8 +6,10 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { FanoutSolver } from "../lib/fanout-solver"
+import { createControllerGroundPlaneOptions } from "../tests/fixtures/create-controller-ground-plane-input"
 
-const [corePath, outputPath] = process.argv.slice(2)
+const [corePath, outputPath, variant] = process.argv.slice(2)
+const sourcePour = variant === "source-pour"
 const { RootCircuit } = await import(
   pathToFileURL(resolve(corePath, "lib/index.ts")).href
 )
@@ -32,17 +34,7 @@ class ControllerReproAutorouter extends EventEmitter {
       resolve(outputPath, "input.srj.json"),
       `${JSON.stringify(input, null, 2)}\n`,
     )
-    this.solver = new FanoutSolver(input, {
-      busDirections: {
-        U1_GND4: "left",
-        U1_GND12: "right",
-        C1_GND: "right",
-        C2_GND: "left",
-        C3_GND: "left",
-      },
-      allowSameNetMerges: false,
-      allowBlindAndBuriedVias: false,
-    })
+    this.solver = new FanoutSolver(input, createControllerGroundPlaneOptions())
   }
 
   solveSync() {
@@ -78,13 +70,30 @@ class ControllerReproAutorouter extends EventEmitter {
 const circuit = new RootCircuit()
 let autorouter: ControllerReproAutorouter | undefined
 circuit.add(
-  createControllerGroundPlaneCircuit(async (input: SimpleRouteJson) => {
-    autorouter = new ControllerReproAutorouter(input)
-    return autorouter
-  }),
+  createControllerGroundPlaneCircuit(
+    async (input: SimpleRouteJson) => {
+      autorouter = new ControllerReproAutorouter(input)
+      return autorouter
+    },
+    { sourcePour },
+  ),
 )
 await circuit.renderUntilSettled()
 const circuitJson = circuit.getCircuitJson()
+// Preserve the complete native board layout as a seed for solver snapshot
+// tests. Those tests add copper produced by the solver under test, never copper
+// from this generation run. No component, pad, or pour is removed.
+writeFileSync(
+  resolve(outputPath, "layout.circuit.json"),
+  `${JSON.stringify(
+    circuitJson.filter(
+      (element: { type: string }) =>
+        element.type !== "pcb_trace" && element.type !== "pcb_via",
+    ),
+    null,
+    2,
+  )}\n`,
+)
 const vias = circuit.db.pcb_via.list()
 for (const [side, expectedCount, plane, y] of [
   ["top", 3, "inner1", -3.5],
@@ -139,7 +148,10 @@ assert.equal(
 )
 assert.equal(report.pads, 22)
 assert.equal(report.vias, 5)
-assert.deepEqual(report.pours, ["inner1", "inner4"])
+assert.deepEqual(
+  report.pours,
+  sourcePour ? ["inner1", "inner4", "top"] : ["inner1", "inner4"],
+)
 assert.deepEqual(report.errors, [])
 for (const via of vias) {
   assert.equal(

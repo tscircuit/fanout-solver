@@ -6,6 +6,7 @@ const { values } = parseArgs({
   options: {
     core: { type: "string" },
     out: { type: "string", default: "repro-results/controller-ground-planes" },
+    "source-pour": { type: "boolean", default: false },
   },
 })
 if (!values.core)
@@ -59,6 +60,7 @@ const child = Bun.spawn(
     resolve(import.meta.dir, "controller-ground-plane-repro-worker.ts"),
     corePath,
     outputPath,
+    values["source-pour"] ? "source-pour" : "control",
   ],
   { cwd: corePath, stdin: "inherit", stdout: "inherit", stderr: "inherit" },
 )

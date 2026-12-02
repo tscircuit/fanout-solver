@@ -6,6 +6,7 @@ import type { SimpleRouteJson } from "lib/utils/autorouting/SimpleRouteJson"
 // the Core render pipeline exercise this checkout's solver implementation.
 export function createControllerGroundPlaneCircuit(
   createAutorouter: (input: SimpleRouteJson) => Promise<GenericLocalAutorouter>,
+  { sourcePour = false }: { sourcePour?: boolean } = {},
 ) {
   return (
     <board
@@ -62,6 +63,21 @@ export function createControllerGroundPlaneCircuit(
         unbroken
         useThermalReliefs={false}
       />
+      {sourcePour && (
+        <copperpour
+          name="C1_GND_ISLAND"
+          connectsTo="net.GND"
+          layer="top"
+          unbroken
+          useThermalReliefs={false}
+          outline={[
+            { x: -4.04, y: -0.55 },
+            { x: -2.94, y: -0.55 },
+            { x: -2.94, y: 0.55 },
+            { x: -4.04, y: 0.55 },
+          ]}
+        />
+      )}
       <pcbnotetext
         pcbY={4.5}
         text="Six-layer controller: GND fanout detail"
