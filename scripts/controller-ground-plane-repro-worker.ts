@@ -6,6 +6,7 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { FanoutSolver } from "../lib/fanout-solver"
+import { createControllerGroundPlaneOptions } from "../tests/fixtures/create-controller-ground-plane-input"
 
 const [corePath, outputPath] = process.argv.slice(2)
 const { RootCircuit } = await import(
@@ -32,17 +33,7 @@ class ControllerReproAutorouter extends EventEmitter {
       resolve(outputPath, "input.srj.json"),
       `${JSON.stringify(input, null, 2)}\n`,
     )
-    this.solver = new FanoutSolver(input, {
-      busDirections: {
-        U1_GND4: "left",
-        U1_GND12: "right",
-        C1_GND: "right",
-        C2_GND: "left",
-        C3_GND: "left",
-      },
-      allowSameNetMerges: false,
-      allowBlindAndBuriedVias: false,
-    })
+    this.solver = new FanoutSolver(input, createControllerGroundPlaneOptions())
   }
 
   solveSync() {

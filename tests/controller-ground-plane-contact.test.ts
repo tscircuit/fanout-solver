@@ -3,24 +3,14 @@ import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
-import capturedInput from "./fixtures/six-layer-controller-ground-planes.json"
+import { createControllerGroundPlaneInput } from "./fixtures/create-controller-ground-plane-input"
 
 // Generated from the complete TSX and native Core pipeline in
 // repros/controller-ground-plane-contact/circuit.tsx. Preserve every pad and pour.
 // Regenerate with: bun run repro:controller-ground-planes --core ../core
 
-const input = structuredClone(capturedInput) as SimpleRouteJson
-const solver = new FanoutSolver(input, {
-  busDirections: {
-    U1_GND4: "left",
-    U1_GND12: "right",
-    C1_GND: "right",
-    C2_GND: "left",
-    C3_GND: "left",
-  },
-  allowSameNetMerges: false,
-  allowBlindAndBuriedVias: false,
-})
+const { inputSrj: input, options } = createControllerGroundPlaneInput()
+const solver = new FanoutSolver(input, options)
 
 beforeAll(async () => {
   solver.solve()
