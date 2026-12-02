@@ -13,6 +13,7 @@ import {
   segmentsAreClear,
 } from "./geometry"
 import { getAllRoutedTraceCopper } from "./get-routed-trace-copper"
+import { isValidPlaneEndpointPlan } from "./is-valid-plane-endpoint-plan"
 import { getSourcePadReentries } from "./source-pad-reentry"
 import {
   connectionsShareElectricalNet,
@@ -314,7 +315,7 @@ function validatePlanStructure(params: {
       maxY: Math.max(inputSrj.bounds.maxY, sharedBoundary.maxY),
     }
     if (
-      plan.segments.some(
+      getPlanSegments(plan).some(
         (segment) =>
           !pointIsInsideBounds(segment.start, routableBounds) ||
           !pointIsInsideBounds(segment.end, routableBounds),
@@ -441,20 +442,7 @@ function validatePlanStructure(params: {
         plan,
         issues,
       })
-      if (
-        endpointSegments.length !== plan.planeEndpointSegments.length ||
-        endpointSegments.some((segment, index) => {
-          const declared = plan.planeEndpointSegments?.[index]
-          return (
-            !declared ||
-            segment.layer !== declared.layer ||
-            Math.abs(segment.width - declared.width) > EPSILON ||
-            !pointsMatch(segment.start, declared.start) ||
-            !pointsMatch(segment.end, declared.end)
-          )
-        }) ||
-        distance(plan.planeEndpointVia.center, plan.targetPoint) <= EPSILON
-      ) {
+      if (!isValidPlaneEndpointPlan({ plan, endpointSegments })) {
         addIssue(
           issues,
           "trace-plan-mismatch",
