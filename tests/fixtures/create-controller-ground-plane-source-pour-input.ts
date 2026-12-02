@@ -6,7 +6,7 @@ import capturedInput from "./controller-ground-plane-source-pour.srj.json"
 // native geometry and connections; exercise SRJ's electrical-net alias format
 // instead of the expanded trace aliases Core normally puts on the top pour.
 export function createControllerGroundPlaneSourcePourInput() {
-  const inputSrj = structuredClone(capturedInput) as SimpleRouteJson
+  const inputSrj = structuredClone(capturedInput) as unknown as SimpleRouteJson
   const topPours = inputSrj.obstacles.filter(
     (obstacle) => obstacle.isCopperPour && obstacle.layers.includes("top"),
   )
