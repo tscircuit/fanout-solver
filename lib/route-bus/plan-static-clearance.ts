@@ -26,6 +26,22 @@ import {
 import type { Obstacle, SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getBoundsFromPoints } from "@tscircuit/math-utils"
 
+// Plane-bound source segments may join known same-net pours even when general
+// same-net merging is disabled. Physical pads retain their normal clearance.
+function routePlanCanContactSameNetObstacle(
+  routePlan: FanoutRoutePlan,
+  obstacle: Obstacle,
+  srj: SimpleRouteJson,
+  allowSameNetMerges: boolean,
+): boolean {
+  return (
+    (allowSameNetMerges ||
+      (routePlan.termination.type === "plane" &&
+        obstacle.isCopperPour === true)) &&
+    obstacleSharesElectricalNet(srj, obstacle, routePlan.connectionName)
+  )
+}
+
 export function segmentIsClearOfObstacles(params: {
   segment: RoutedSegment
   plan: FanoutRoutePlan
@@ -66,8 +82,12 @@ export function segmentIsClearOfObstacles(params: {
     if (!violatesClearance) continue
     if (obstacle.connectedTo.includes(plan.connectionName)) continue
     if (
-      allowSameNetMerges &&
-      obstacleSharesElectricalNet(srj, obstacle, plan.connectionName)
+      routePlanCanContactSameNetObstacle(
+        plan,
+        obstacle,
+        srj,
+        allowSameNetMerges,
+      )
     ) {
       continue
     }
