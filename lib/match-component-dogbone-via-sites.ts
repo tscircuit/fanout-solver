@@ -349,8 +349,15 @@ function getConnectionCandidates(params: {
   component: ComponentMatchingInput
   rules: DogboneViaSiteGeometryRules
   includeProjectedSites?: boolean
+  includePadClearanceSites?: boolean
 }): ViaSiteCandidate[] {
-  const { connection, component, rules, includeProjectedSites = true } = params
+  const {
+    connection,
+    component,
+    rules,
+    includeProjectedSites = true,
+    includePadClearanceSites = false,
+  } = params
   const { preparedConnection, direction } = connection
   const obstacles = rules.additionalObstacles
     ? [...new Set([...component.obstacles, ...rules.additionalObstacles])]
@@ -394,6 +401,38 @@ function getConnectionCandidates(params: {
           { x, y: source.y + Math.sign(dy) * Math.abs(dx) },
           { x: source.x + Math.sign(dx) * Math.abs(dy), y },
         )
+      }
+    }
+  }
+  const pad = preparedConnection.sourceObstacle
+  if (
+    includePadClearanceSites &&
+    connection.terminationType === "plane" &&
+    (pad as Obstacle & { shape?: string }).shape !== "circle" &&
+    Math.abs(pad.width - pad.height) > EPSILON &&
+    (pad.width > component.pitchX + EPSILON ||
+      pad.height > component.pitchY + EPSILON)
+  ) {
+    // Perimeter lands can extend beyond their neighboring half-pitch sites.
+    // Try two bounded rings beyond the actual land, allowing neighboring pads
+    // to stagger their vias. These are only proposals: every ordinary pad,
+    // wire, barrel and drill clearance check below still applies.
+    const margin = rules.viaDiameter / 2 + rules.clearance
+    for (let ring = 0; ring < 2; ring++) {
+      const dx = pad.width / 2 + margin * (ring + 1) + EPSILON
+      const dy = pad.height / 2 + margin * (ring + 1) + EPSILON
+      const diagonal = Math.max(dx, dy)
+      for (const sign of [-1, 1]) {
+        rawPoints.push(
+          { x: source.x + sign * dx, y: source.y },
+          { x: source.x, y: source.y + sign * dy },
+        )
+        for (const otherSign of [-1, 1]) {
+          rawPoints.push({
+            x: source.x + sign * diagonal,
+            y: source.y + otherSign * diagonal,
+          })
+        }
       }
     }
   }
@@ -654,8 +693,12 @@ function matchComponent(params: {
   rules: DogboneViaSiteGeometryRules
   consumeSearchState: () => boolean
   includeProjectedSites: boolean
+  includePadClearanceSites?: boolean
 }): Map<number, Point2D> | null {
-  const { component, rules, consumeSearchState, includeProjectedSites } = params
+  const {
+    component, rules, consumeSearchState, includeProjectedSites,
+    includePadClearanceSites,
+  } = params
   const entries: ConnectionCandidates[] = component.connections.map(
     (connection) => ({
       connection,
@@ -664,6 +707,7 @@ function matchComponent(params: {
         component,
         rules,
         includeProjectedSites,
+        includePadClearanceSites,
       }),
     }),
   )
@@ -799,7 +843,8 @@ function matchComponent(params: {
  * Candidate sites are derived from the component pad-center grid: midpoint
  * gaps plus one half-pitch perimeter coordinate on each side. Plane dogbones
  * can also use the intersections of 45-degree source rays with those rows and
- * columns. The matcher never infers metadata from component/connection IDs.
+ * columns. If these fail, oversized perimeter lands also get two bounded rings
+ * beyond their copper edges. The matcher never infers metadata from IDs.
  */
 export function matchComponentDogboneViaSites(
   preparedBuses: readonly PreparedBus[],
@@ -835,6 +880,15 @@ export function matchComponentDogboneViaSites(
         consumeSearchState,
         includeProjectedSites: true,
       })
+      if (!componentResult) {
+        componentResult = matchComponent({
+          component,
+          rules,
+          consumeSearchState,
+          includeProjectedSites: true,
+          includePadClearanceSites: true,
+        })
+      }
     }
     if (!componentResult) return null
     for (const [connectionIndex, point] of componentResult) {
@@ -857,7 +911,9 @@ export function getComponentDogboneViaSiteCandidates(
   assertGeometryRules(rules)
   return getComponentMatchingInputs(preparedBuses).flatMap((component) =>
     component.connections.flatMap((connection) =>
-      getConnectionCandidates({ connection, component, rules }).map(
+      getConnectionCandidates({
+        connection, component, rules, includePadClearanceSites: true,
+      }).map(
         (candidate) => ({
           connectionIndex: candidate.connectionIndex,
           point: { ...candidate.point },
