@@ -54,8 +54,8 @@ export function routeLocalSignalDogbones(
     const target = options.targetLayers.get(connection.name)
     if (!target || !layers.includes(target))
       throw Error(`Missing or invalid target layer for ${connection.name}`)
-    if (connection.pointsToConnect.length !== 2)
-      throw Error(`${connection.name}: two terminals required`)
+    if (connection.pointsToConnect.length < 2)
+      throw Error(`${connection.name}: at least two terminals required`)
     for (const [pointIndex, point] of connection.pointsToConnect.entries()) {
       const available = "layer" in point ? [point.layer] : point.layers
       if (available.includes(target)) {
@@ -85,7 +85,12 @@ export function routeLocalSignalDogbones(
       virtualConnections.push({
         ...connection,
         name,
-        pointsToConnect: [point, connection.pointsToConnect[1 - pointIndex]!],
+        pointsToConnect: [
+          point,
+          connection.pointsToConnect[
+            (pointIndex + 1) % connection.pointsToConnect.length
+          ]!,
+        ],
       })
       buses.push({
         busId: name,
@@ -227,6 +232,11 @@ export function routeLocalSignalDogbones(
     }),
   )
   const geometryRules = {
+    allowNonAdjacentBoundarySites:
+      !input.outline?.length &&
+      input.connections.some(
+        (connection) => connection.pointsToConnect.length > 2,
+      ),
     viaLayersByConnectionIndex,
     viaDiameter: options.viaDiameter,
     viaHoleDiameter: options.viaHoleDiameter,
