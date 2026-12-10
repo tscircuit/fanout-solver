@@ -30,6 +30,7 @@ test("ButterStick clock pads can use farther native grid sites", async () => {
   try {
     traces = routeLocalSignalDogbones(input, {
       ...captured.options,
+      allowNonAdjacentBoundarySites: true,
       targetLayers: new Map(
         input.connections.map((connection) => [connection.name, "inner2"]),
       ),
