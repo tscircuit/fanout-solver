@@ -55,6 +55,8 @@ function getLocalViaSitePreference({
 }
 
 export interface LocalSignalDogboneOptions {
+  /** Allow farther native midpoint sites when adjacent escapes are blocked. */
+  allowNonAdjacentBoundarySites?: boolean
   targetLayers: ReadonlyMap<SimpleRouteConnection["name"], string>
   viaDiameter: number
   viaHoleDiameter: number
@@ -264,7 +266,12 @@ export function routeLocalSignalDogbones(
     }),
   )
   const geometryRules = {
-    allowNonAdjacentBoundarySites: !input.outline?.length,
+    allowNonAdjacentBoundarySites:
+      !input.outline?.length &&
+      (options.allowNonAdjacentBoundarySites ??
+        input.connections.some(
+          (connection) => connection.pointsToConnect.length > 2,
+        )),
     viaLayersByConnectionIndex,
     viaDiameter: options.viaDiameter,
     viaHoleDiameter: options.viaHoleDiameter,
