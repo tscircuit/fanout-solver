@@ -265,10 +265,7 @@ export function routeLocalSignalDogbones(
   )
   const geometryRules = {
     allowNonAdjacentBoundarySites:
-      !input.outline?.length &&
-      input.connections.some(
-        (connection) => connection.pointsToConnect.length > 2,
-      ),
+      !input.outline?.length,
     viaLayersByConnectionIndex,
     viaDiameter: options.viaDiameter,
     viaHoleDiameter: options.viaHoleDiameter,
