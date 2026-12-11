@@ -1,0 +1,14 @@
+{
+  "benchmark": "ShiboSoftwareDev/core-ddr-benchmark",
+  "benchmarkCommit": "243a8cd66f7fbcc847c25fbdcf522e51a342e819",
+  "circuit": "user-circuits/butterstick.tsx",
+  "capture": "The shared-branch coordinator local fanout call, prepared from the unchanged native Core Bus request",
+  "inputSha256": "652bd2f64d54562912aaa5b2c18d37c6ece45e73749bf4068a3ed84f810802fc",
+  "connections": 54,
+  "nativeTerminals": 148,
+  "unchangedGeometryRulesAndGroups": true,
+  "note": "Includes the seven automatic escape-site reservations created by Core/Bus; no routed copper is converted to obstacles.",
+  "nativeRequestCore": "0.0.2513 (Core0.0.2514 changes only the Bus package pin)",
+  "nativeRequestBus": "1c2cc7438a0d06de2db812bf77e2d0c6b4820dc3",
+  "coordinatorPatchSha256": "4e4678b0168bbd0b72fbd9b49d71152bb972100347fd7167343292d251cf0475"
+}
