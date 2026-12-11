@@ -36,6 +36,9 @@ export function* routeReservedSourceBusesSteps(
     const plans = yield* routeReservedSourceBusesSteps(mirrored)
     if (!plans) return null
     const restored = reflectFanoutX(plans)
+    const initialPlanByConnectionIndex = new Map(
+      params.initialPlans.map((plan) => [plan.connectionIndex, plan] as const),
+    )
     const originalConnections = new Map(
       params.buses.flatMap((bus) =>
         bus.connections.map(
@@ -43,11 +46,14 @@ export function* routeReservedSourceBusesSteps(
         ),
       ),
     )
-    return restored.map((plan) => ({
-      ...plan,
-      sourceObstacle: originalConnections.get(plan.connectionIndex)!
-        .sourceObstacle,
-    }))
+    return restored.map((plan) => {
+      const initialPlan = initialPlanByConnectionIndex.get(plan.connectionIndex)
+      if (initialPlan) return initialPlan
+      const originalConnection = originalConnections.get(plan.connectionIndex)
+      return originalConnection
+        ? { ...plan, sourceObstacle: originalConnection.sourceObstacle }
+        : plan
+    })
   }
   const { buses, sourceEscapes, initialPlans } = params
   const byIndex = new Map(
