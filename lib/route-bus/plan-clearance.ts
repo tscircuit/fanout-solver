@@ -160,14 +160,14 @@ export function createFanoutPlanClearanceValidator(
       segmentCache.obstaclesByLayer.set(layer, obstacles)
     }
   // The same retained segment can appear in a plane or signal candidate.
-  // Its static result must not cross those different merge permissions.
-  const planeSegmentCache: StaticPlanSegmentCache =
-    allowSameNetPlaneMerges && !allowSameNetMerges
-      ? {
-          obstaclesByLayer: segmentCache.obstaclesByLayer,
-          byConnection: new Map(),
-        }
-      : segmentCache
+  // Plane source segments can contact same-net pours independently of the
+  // plane-to-plane merge option, so those results must not reach signal plans.
+  const planeSegmentCache: StaticPlanSegmentCache = !allowSameNetMerges
+    ? {
+        obstaclesByLayer: segmentCache.obstaclesByLayer,
+        byConnection: new Map(),
+      }
+    : segmentCache
   const segmentIndexes = new WeakMap<
     FanoutRoutePlan,
     RouteSegmentSpatialIndex

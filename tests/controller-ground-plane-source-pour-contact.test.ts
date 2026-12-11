@@ -37,7 +37,7 @@ beforeAll(async () => {
   ).toMatchSvgSnapshot(import.meta.path)
 })
 
-test.failing("the complete controller routes C1 through its same-net top pour to the ground plane", () => {
+test("the complete controller routes C1 through its same-net top pour to the ground plane", () => {
   expect(solver.solved).toBe(true)
   const output = solver.getOutput()
   expect(output.planeTerminations).toHaveLength(5)
