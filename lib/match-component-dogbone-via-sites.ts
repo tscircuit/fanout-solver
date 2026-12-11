@@ -18,6 +18,8 @@ const EPSILON = 1e-9
 const DEFAULT_MAXIMUM_SEARCH_STATES = 100_000
 
 export interface DogboneViaSiteGeometryRules {
+  /** Expand an empty boundary-pad domain to other legal midpoint sites. */
+  allowNonAdjacentBoundarySites?: boolean
   viaDiameter: number
   /** Physical copper layers occupied by each candidate via. Omitted entries
    * preserve the conservative through-via behavior of existing callers. */
@@ -349,8 +351,15 @@ function getConnectionCandidates(params: {
   component: ComponentMatchingInput
   rules: DogboneViaSiteGeometryRules
   includeProjectedSites?: boolean
+  includeFartherSites?: boolean
 }): ViaSiteCandidate[] {
-  const { connection, component, rules, includeProjectedSites = true } = params
+  const {
+    connection,
+    component,
+    rules,
+    includeProjectedSites = true,
+    includeFartherSites = false,
+  } = params
   const { preparedConnection, direction } = connection
   const obstacles = rules.additionalObstacles
     ? [...new Set([...component.obstacles, ...rules.additionalObstacles])]
@@ -396,6 +405,25 @@ function getConnectionCandidates(params: {
         )
       }
     }
+  }
+  if (includeFartherSites) {
+    const xs = getInterstitialCoordinates({
+      coordinates: component.xCoordinates,
+      pitch: component.pitchX,
+    })
+    const ys = getInterstitialCoordinates({
+      coordinates: component.yCoordinates,
+      pitch: component.pitchY,
+    })
+    rawPoints.push(
+      ...xs.map((x) => ({ x, y: source.y })),
+      ...ys.map((y) => ({ x: source.x, y })),
+      ...xs.flatMap((x) =>
+        ys
+          .map((y) => ({ x, y }))
+          .filter((point) => directSegmentIsStraightOr45(source, point)),
+      ),
+    )
   }
   const uniquePoints: Point2D[] = []
   for (const point of rawPoints) {
@@ -528,6 +556,16 @@ function getConnectionCandidates(params: {
       viaLayers,
       outwardRank: getOutwardRank({ source, site: point, direction }),
     })
+  }
+
+  if (
+    !candidates.length &&
+    rules.allowNonAdjacentBoundarySites &&
+    includeProjectedSites &&
+    !includeFartherSites &&
+    connection.terminationType === "boundary"
+  ) {
+    return getConnectionCandidates({ ...params, includeFartherSites: true })
   }
 
   const perpendicularCoordinates =
@@ -824,9 +862,10 @@ export function matchComponentDogboneViaSites(
     })
     if (
       !componentResult &&
-      component.connections.some(
-        ({ terminationType }) => terminationType === "plane",
-      )
+      (rules.allowNonAdjacentBoundarySites ||
+        component.connections.some(
+          ({ terminationType }) => terminationType === "plane",
+        ))
     ) {
       componentResult = matchComponent({
         component,

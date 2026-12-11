@@ -23,7 +23,36 @@ import type {
   FanoutSimplifiedPcbTrace,
   FanoutBusSpec,
   RoutedSegment,
+  Point2D,
 } from "./types"
+
+type ComponentId = NonNullable<
+  SimpleRouteJson["obstacles"][number]["componentId"]
+>
+type ComponentDirection = { x: number; y: number }
+
+function getLocalViaSitePreference({
+  point,
+  sourcePoint,
+  componentDirection,
+}: {
+  point: Point2D
+  sourcePoint: Point2D
+  componentDirection?: ComponentDirection
+}): number {
+  const span = Math.hypot(point.x - sourcePoint.x, point.y - sourcePoint.y)
+  if (componentDirection)
+    return (
+      Number((point.x - sourcePoint.x) * componentDirection.x < 0) * 2 +
+      Number((point.y - sourcePoint.y) * componentDirection.y < 0) * 2 +
+      span
+    )
+  return (
+    Number(point.x < sourcePoint.x) * 2 +
+    Number(point.y > sourcePoint.y) * 2 +
+    span
+  )
+}
 
 export interface LocalSignalDogboneOptions {
   targetLayers: ReadonlyMap<SimpleRouteConnection["name"], string>
@@ -43,7 +72,10 @@ export interface LocalSignalDogboneOptions {
 export function routeLocalSignalDogbones(
   input: SimpleRouteJson & { allowBlindAndBuriedVias?: boolean },
   options: LocalSignalDogboneOptions,
-) {
+): {
+  connections: SimpleRouteConnection[]
+  traces: FanoutSimplifiedPcbTrace[]
+} {
   const allowBlindAndBuriedVias = input.allowBlindAndBuriedVias ?? false
   const connections = structuredClone(input.connections)
   const endpoints: Array<{ connectionIndex: number; pointIndex: number }> = []
@@ -54,8 +86,8 @@ export function routeLocalSignalDogbones(
     const target = options.targetLayers.get(connection.name)
     if (!target || !layers.includes(target))
       throw Error(`Missing or invalid target layer for ${connection.name}`)
-    if (connection.pointsToConnect.length !== 2)
-      throw Error(`${connection.name}: two terminals required`)
+    if (connection.pointsToConnect.length < 2)
+      throw Error(`${connection.name}: at least two terminals required`)
     for (const [pointIndex, point] of connection.pointsToConnect.entries()) {
       const available = "layer" in point ? [point.layer] : point.layers
       if (available.includes(target)) {
@@ -85,7 +117,12 @@ export function routeLocalSignalDogbones(
       virtualConnections.push({
         ...connection,
         name,
-        pointsToConnect: [point, connection.pointsToConnect[1 - pointIndex]!],
+        pointsToConnect: [
+          point,
+          connection.pointsToConnect[
+            (pointIndex + 1) % connection.pointsToConnect.length
+          ]!,
+        ],
       })
       buses.push({
         busId: name,
@@ -227,6 +264,11 @@ export function routeLocalSignalDogbones(
     }),
   )
   const geometryRules = {
+    allowNonAdjacentBoundarySites:
+      !input.outline?.length &&
+      input.connections.some(
+        (connection) => connection.pointsToConnect.length > 2,
+      ),
     viaLayersByConnectionIndex,
     viaDiameter: options.viaDiameter,
     viaHoleDiameter: options.viaHoleDiameter,
@@ -245,24 +287,65 @@ export function routeLocalSignalDogbones(
     number,
     { x: number; y: number }
   >()
-  // A consistent interstitial quadrant avoids opposing stubs competing for
-  // the same via site. These are preferences, not forced assignments.
-  for (const connection of prepared.flatMap((b) => b.connections)) {
-    const choices = candidates.filter(
-      (c) => c.connectionIndex === connection.connectionIndex,
+  const componentDirections = new Map<ComponentId, ComponentDirection>()
+  if (
+    input.connections.some(
+      (connection) => connection.pointsToConnect.length > 2,
     )
-    const origin = connection.sourcePoint
-    const rank = (p: { x: number; y: number }) =>
-      Number(p.x < origin.x) * 2 +
-      Number(p.y > origin.y) * 2 +
-      Math.hypot(p.x - origin.x, p.y - origin.y)
-    choices.sort((a, b) => rank(a.point) - rank(b.point))
-    if (choices[0])
-      preferredViaPointsByConnectionIndex.set(
-        connection.connectionIndex,
-        choices[0].point,
-      )
+  ) {
+    for (const bus of prepared) {
+      const componentDirection = componentDirections.get(bus.componentId) ?? {
+        x: 0,
+        y: 0,
+      }
+      for (const preparedConnection of bus.connections) {
+        const endpoint = endpoints[preparedConnection.connectionIndex]!
+        const connection = connections[endpoint.connectionIndex]!
+        const remoteTerminals = connection.pointsToConnect.filter(
+          (_, index) => index !== endpoint.pointIndex,
+        )
+        for (const remoteTerminal of remoteTerminals) {
+          componentDirection.x +=
+            (remoteTerminal.x - preparedConnection.sourcePoint.x) /
+            remoteTerminals.length
+          componentDirection.y +=
+            (remoteTerminal.y - preparedConnection.sourcePoint.y) /
+            remoteTerminals.length
+        }
+      }
+      componentDirections.set(bus.componentId, componentDirection)
+    }
   }
+  // Keep each package's branched escapes in a consistent quadrant toward its
+  // remote terminals. Directions are board-world displacements (+X right,
+  // +Y up), not positions. Two-terminal requests keep their established choice.
+  // These are preferences: every legal native midpoint remains available.
+  for (const bus of prepared)
+    for (const connection of bus.connections) {
+      const choices = candidates.filter(
+        (c) => c.connectionIndex === connection.connectionIndex,
+      )
+      const sourcePoint = connection.sourcePoint
+      const componentDirection = componentDirections.get(bus.componentId)
+      choices.sort(
+        (a, b) =>
+          getLocalViaSitePreference({
+            point: a.point,
+            sourcePoint,
+            componentDirection,
+          }) -
+          getLocalViaSitePreference({
+            point: b.point,
+            sourcePoint,
+            componentDirection,
+          }),
+      )
+      if (choices[0])
+        preferredViaPointsByConnectionIndex.set(
+          connection.connectionIndex,
+          choices[0].point,
+        )
+    }
   const sites = matchComponentDogboneViaSites(prepared, {
     ...geometryRules,
     preferredViaPointsByConnectionIndex,
