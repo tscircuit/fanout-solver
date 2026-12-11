@@ -50,6 +50,14 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Verify published package matches this release
+        run: |
+          published_package_dir="$(mktemp -d)"
+          npm pack "@tscircuit/fanout-solver@${{ steps.package-version.outputs.version }}" --pack-destination "$published_package_dir" --silent
+          tar -xzf "$published_package_dir"/*.tgz -C "$published_package_dir"
+          diff package.json "$published_package_dir/package/package.json"
+          diff -r lib "$published_package_dir/package/lib"
+
       - name: Create Pull Request
         id: create-pr
         uses: peter-evans/create-pull-request@v6
