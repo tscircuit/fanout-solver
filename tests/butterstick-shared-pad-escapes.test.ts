@@ -41,7 +41,7 @@ test("ButterStick DQS paths share their physical controller pad escapes", async 
   graphics.texts = [
     {
       x: -10,
-      y: 14,
+      y: 24,
       text: "ButterStick: two memory paths share four controller pads",
       fontSize: 0.7,
       color: "#152d4a",
@@ -49,7 +49,7 @@ test("ButterStick DQS paths share their physical controller pad escapes", async 
     },
     {
       x: -10,
-      y: 12.5,
+      y: 22.5,
       text: `${traces.length}/16 path escapes; 12 physical pad sites`,
       fontSize: 0.7,
       color: "#152d4a",
