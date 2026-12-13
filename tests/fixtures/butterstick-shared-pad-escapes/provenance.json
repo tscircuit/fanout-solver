@@ -1,0 +1,9 @@
+{
+  "benchmark": "ShiboSoftwareDev/core-ddr-benchmark",
+  "baseCommit": "348439fad2cc87a2b0eede35f630e828c56060db",
+  "requestCommit": "e227560",
+  "sdk": "0.0.3348",
+  "capture": "First routeLocalSignalDogbones call in the native public-TSX ButterStick bus stage",
+  "scope": "Eight DQS paths to both memory packages; all581originalpads and original options retained; no accepted copper supplied",
+  "coordinateFrame": "The existing bus allocation rotates board-world geometry by a quarter turn; XY right-handed,+Xright,+Yup,positionsinmm."
+}
