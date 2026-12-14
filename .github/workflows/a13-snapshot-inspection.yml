@@ -10,14 +10,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with: {ref: 48b645209adbbb2f5cdb1e8d01d3aafd74c7061d, persist-credentials: false}
       - uses: oven-sh/setup-bun@v2
         with: {bun-version: '1.4.5'}
       - run: bun install --backend copyfile --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49379985831
+          run-id: 49389058848
           name: test-snapshots-1
           path: ci-snapshot-diff
       - name: Inspect the public CI image difference
@@ -29,7 +29,7 @@ jobs:
               print('A13_CI_DIFF_PNG_BASE64:'+base64.b64encode(path.read_bytes()).decode())
           PY
       - name: Regenerate the same validated public snapshot
-        run: bun test tests/a13-pair-pad-escapes.test.ts --update-snapshots
+        run: BUN_UPDATE_SNAPSHOTS=1 bun test tests/a13-pair-pad-escapes.test.ts
       - name: Retrieve the public generated SVG for inspection
         run: |
           python3 - <<'PY'
