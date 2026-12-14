@@ -1,0 +1,41 @@
+name: Inspect the public A13 Fanout snapshot on the CI renderer
+on:
+  push:
+    branches: [analysis/a13-snapshot-20261214]
+    paths: [.github/workflows/a13-snapshot-inspection.yml]
+permissions: {contents: read, actions: read}
+jobs:
+  inspect:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - uses: oven-sh/setup-bun@v2
+        with: {bun-version: '1.4.5'}
+      - run: bun install --backend copyfile --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49379985831
+          name: test-snapshots-1
+          path: ci-snapshot-diff
+      - name: Inspect the public CI image difference
+        run: |
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          for path in Path('ci-snapshot-diff').rglob('*.png'):
+              print('A13_CI_DIFF_PNG_BASE64:'+base64.b64encode(path.read_bytes()).decode())
+          PY
+      - name: Regenerate the same validated public snapshot
+        run: bun test tests/a13-pair-pad-escapes.test.ts --update-snapshots
+      - name: Retrieve the public generated SVG for inspection
+        run: |
+          python3 - <<'PY'
+          import base64,gzip,hashlib
+          from pathlib import Path
+          path=Path('tests/__snapshots__/a13-pair-pad-escapes.snap.svg')
+          print('A13_CI_ACTUAL_SVG_SHA256:'+hashlib.sha256(path.read_bytes()).hexdigest())
+          print('A13_CI_ACTUAL_SVG_GZIP_BASE64:'+base64.b64encode(gzip.compress(path.read_bytes(),mtime=0)).decode())
+          PY
