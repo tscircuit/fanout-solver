@@ -26,7 +26,6 @@ test("coincident terminals with different port identities cannot share an escape
     obstacles: [
       {
         type: "rect",
-        shape: "rect",
         componentId: "U1",
         center: { x: 0, y: 0 },
         width: 0.4,
