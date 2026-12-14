@@ -10,14 +10,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: {ref: 48b645209adbbb2f5cdb1e8d01d3aafd74c7061d, persist-credentials: false}
+        with: {ref: 3f78a8a, persist-credentials: false}
       - uses: oven-sh/setup-bun@v2
         with: {bun-version: '1.4.5'}
       - run: bun install --backend copyfile --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 49389058848
+          run-id: 49396889589
           name: test-snapshots-1
           path: ci-snapshot-diff
       - name: Inspect the public CI image difference
