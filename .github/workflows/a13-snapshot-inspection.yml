@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with: {ref: 3f78a8a, persist-credentials: false}
+        with: {ref: 3f78a8abe016884091f326ce14e647652abdb5d9, persist-credentials: false}
       - uses: oven-sh/setup-bun@v2
         with: {bun-version: '1.4.5'}
       - run: bun install --backend copyfile --ignore-scripts
