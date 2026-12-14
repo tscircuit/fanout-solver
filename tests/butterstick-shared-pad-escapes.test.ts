@@ -7,6 +7,7 @@ import {
   routeLocalSignalDogbones,
   type LocalSignalDogboneOptions,
 } from "lib/route-local-signal-dogbones"
+import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 
 test("ButterStick DQS paths share their physical controller pad escapes", async () => {
@@ -25,17 +26,28 @@ test("ButterStick DQS paths share their physical controller pad escapes", async 
       targetLayers: [string, string][]
     }
   }
-  let traces: ReturnType<typeof routeLocalSignalDogbones>["traces"] = []
-  try {
-    traces = routeLocalSignalDogbones(captured.input, {
-      ...captured.options,
-      targetLayers: new Map(captured.options.targetLayers),
-    }).traces
-  } catch (error) {
-    expect(String(error)).toContain(
-      "No collision-free local dogbone assignment",
-    )
-  }
+  const before = JSON.stringify(captured.input)
+  const { traces } = routeLocalSignalDogbones(captured.input, {
+    ...captured.options,
+    targetLayers: new Map(captured.options.targetLayers),
+  })
+  expect(traces).toHaveLength(16)
+  expect(JSON.stringify(captured.input)).toBe(before)
+  expect(
+    validateRoutedCopperDrc({
+      inputSrj: captured.input,
+      routedSrj: { ...captured.input, traces },
+      clearance: captured.options.clearance,
+    }).issues,
+  ).toEqual([])
+  const viaSites = new Set(
+    traces.flatMap((trace) =>
+      trace.route
+        .filter((point) => point.route_type === "via")
+        .map((point) => `${point.x},${point.y}`),
+    ),
+  )
+  expect(viaSites.size).toBe(12)
   const graphics = visualizeSimpleRouteJson({ ...captured.input, traces })
   graphics.points = []
   graphics.texts = [

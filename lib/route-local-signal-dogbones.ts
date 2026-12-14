@@ -30,6 +30,7 @@ type ComponentId = NonNullable<
   SimpleRouteJson["obstacles"][number]["componentId"]
 >
 type ComponentDirection = { x: number; y: number }
+type LocalSignalEndpoint = { connectionIndex: number; pointIndex: number }
 
 function getLocalViaSitePreference({
   point,
@@ -80,7 +81,10 @@ export function routeLocalSignalDogbones(
 } {
   const allowBlindAndBuriedVias = input.allowBlindAndBuriedVias ?? false
   const connections = structuredClone(input.connections)
-  const endpoints: Array<{ connectionIndex: number; pointIndex: number }> = []
+  const endpoints: LocalSignalEndpoint[] = []
+  const connectionEndpoints: Array<
+    LocalSignalEndpoint & { siteIndex: number }
+  > = []
   const virtualConnections: SimpleRouteConnection[] = []
   const buses: FanoutBusSpec[] = []
   const layers = getCopperLayerNames(input.layerCount)
@@ -114,6 +118,39 @@ export function routeLocalSignalDogbones(
         throw Error(
           `${connection.name}: local dogbone requires a component pad terminal`,
         )
+      // Two timed paths can start at one physical pad. Assign its escape once;
+      // a through barrel reaches every requested carrier. Blind spans must agree.
+      const sharedEndpointIndex = endpoints.findIndex((endpoint) => {
+        const sharedConnection = connections[endpoint.connectionIndex]!
+        const sharedPoint =
+          sharedConnection.pointsToConnect[endpoint.pointIndex]!
+        if (!point.pcb_port_id || point.pcb_port_id !== sharedPoint.pcb_port_id)
+          return false
+        if (
+          !("layer" in point) ||
+          !("layer" in sharedPoint) ||
+          point.layer !== sharedPoint.layer ||
+          distance(point, sharedPoint) >= 1e-8
+        )
+          return false
+        return (
+          !allowBlindAndBuriedVias ||
+          options.targetLayers.get(sharedConnection.name) === target
+        )
+      })
+      if (sharedEndpointIndex >= 0) {
+        connectionEndpoints.push({
+          connectionIndex,
+          pointIndex,
+          siteIndex: sharedEndpointIndex,
+        })
+        continue
+      }
+      connectionEndpoints.push({
+        connectionIndex,
+        pointIndex,
+        siteIndex: endpoints.length,
+      })
       const name = `dogbone_endpoint_${endpoints.length}`
       endpoints.push({ connectionIndex, pointIndex })
       virtualConnections.push({
@@ -404,7 +441,8 @@ export function routeLocalSignalDogbones(
         throw Error("Local dogbones collide between components")
     }
   const traces: FanoutSimplifiedPcbTrace[] = []
-  for (const [endpointIndex, endpoint] of endpoints.entries()) {
+  for (const endpoint of connectionEndpoints) {
+    const endpointIndex = endpoint.siteIndex
     const connection = connections[endpoint.connectionIndex]!
     const source = connection.pointsToConnect[endpoint.pointIndex]!
     const preparedConnection = prepared
