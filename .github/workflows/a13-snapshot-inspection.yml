@@ -31,6 +31,7 @@ jobs:
       - name: Regenerate the same validated public snapshot
         run: BUN_UPDATE_SNAPSHOTS=1 bun test tests/a13-pair-pad-escapes.test.ts
       - name: Retrieve the public generated SVG for inspection
+        if: always()
         run: |
           python3 - <<'PY'
           import base64,gzip,hashlib
