@@ -88,9 +88,11 @@ interface ViaSiteCandidate {
   sourceSegment: RoutedSegment
   viaLayers?: readonly string[]
   outwardRank: number
+  isPerimeterSite: boolean
 }
 
 interface ConnectionCandidates {
+  componentId: string
   connection: ComponentConnection
   candidates: ViaSiteCandidate[]
 }
@@ -482,7 +484,9 @@ function getConnectionCandidates(params: {
     )
   }
 
-  const perimeterSites = getBoundaryPadViaSites({ connection, rules })
+  const perimeterSites = includeProjectedSites
+    ? getBoundaryPadViaSites({ connection, rules })
+    : []
   rawPoints.push(...perimeterSites)
   const uniquePoints: Point2D[] = []
   for (const point of rawPoints) {
@@ -614,6 +618,7 @@ function getConnectionCandidates(params: {
       sourceSegment,
       viaLayers,
       outwardRank: getOutwardRank({ source, site: point, direction }),
+      isPerimeterSite: perimeterSites.includes(point),
     })
   }
 
@@ -686,6 +691,7 @@ function getConnectionCandidates(params: {
         ? Number(distance(first.point, preferredViaPoint) > EPSILON) -
           Number(distance(second.point, preferredViaPoint) > EPSILON)
         : 0) ||
+      Number(first.isPerimeterSite) - Number(second.isPerimeterSite) ||
       (preferOutward
         ? first.outwardRank - second.outwardRank
         : second.outwardRank - first.outwardRank) ||
@@ -764,6 +770,7 @@ function matchComponents(params: {
     params
   const entries: ConnectionCandidates[] = components.flatMap((component) =>
     component.connections.map((connection) => ({
+      componentId: component.componentId,
       connection,
       candidates: getConnectionCandidates({
         connection,
@@ -827,12 +834,6 @@ function matchComponents(params: {
         : [],
     ),
   )
-  const entryByConnectionIndex = new Map(
-    entries.map((entry) => [
-      entry.connection.preparedConnection.connectionIndex,
-      entry,
-    ]),
-  )
 
   if (remaining.size === 0) {
     return new Map(
@@ -858,10 +859,14 @@ function matchComponents(params: {
 
     let selectedEntry: ConnectionCandidates | undefined
     let selectedCandidates: ViaSiteCandidate[] = []
-    for (const connectionIndex of [...remaining].toSorted(
-      (first, second) => first - second,
-    )) {
-      const entry = entryByConnectionIndex.get(connectionIndex)!
+    // Keep package ordering stable while allowing assignments in an earlier
+    // package to backtrack when a later package has no compatible site.
+    for (const entry of entries) {
+      const connectionIndex =
+        entry.connection.preparedConnection.connectionIndex
+      if (!remaining.has(connectionIndex)) continue
+      if (selectedEntry && entry.componentId !== selectedEntry.componentId)
+        break
       const viableCandidates = getViableCandidates(entry)
       if (viableCandidates.length === 0) return false
       if (
