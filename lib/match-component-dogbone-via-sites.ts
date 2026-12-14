@@ -482,7 +482,8 @@ function getConnectionCandidates(params: {
     )
   }
 
-  rawPoints.push(...getBoundaryPadViaSites({ connection, rules }))
+  const perimeterSites = getBoundaryPadViaSites({ connection, rules })
+  rawPoints.push(...perimeterSites)
   const uniquePoints: Point2D[] = []
   for (const point of rawPoints) {
     if (
@@ -671,8 +672,16 @@ function getConnectionCandidates(params: {
         ? 1
         : 2
   }
-  return candidates.toSorted(
-    (first, second) =>
+  return candidates.toSorted((first, second) => {
+    let firstDistance = distance(source, first.point)
+    let secondDistance = distance(source, second.point)
+    // Equal perimeter-ray lengths must use the same coordinate tie-break on
+    // ARM and x64. The existing BGA midpoint ranking remains unchanged.
+    if (perimeterSites.length) {
+      firstDistance = Math.round(firstDistance / EPSILON)
+      secondDistance = Math.round(secondDistance / EPSILON)
+    }
+    return (
       (preferredViaPoint
         ? Number(distance(first.point, preferredViaPoint) > EPSILON) -
           Number(distance(second.point, preferredViaPoint) > EPSILON)
@@ -682,10 +691,11 @@ function getConnectionCandidates(params: {
         : second.outwardRank - first.outwardRank) ||
       getPerpendicularPreferenceRank(first) -
         getPerpendicularPreferenceRank(second) ||
-      distance(source, first.point) - distance(source, second.point) ||
+      firstDistance - secondDistance ||
       first.point.x - second.point.x ||
-      first.point.y - second.point.y,
-  )
+      first.point.y - second.point.y
+    )
+  })
 }
 
 function candidatesAreMutuallyClear(params: {
