@@ -70,7 +70,10 @@ export function* routeBusAlternativesSteps(
         alternatives.push(plan)
       }
     }
-    if (params.allowSameNetPlaneMerges && !fixedViaPointsByConnectionIndex) {
+    if (
+      (params.allowSameNetPlaneMerges || params.allowSameNetMerges) &&
+      !fixedViaPointsByConnectionIndex
+    ) {
       const reused = getPlaneViaReuseAlternative(params, alternatives[0])
       if (reused) return [reused, ...alternatives].slice(0, maxAlternatives)
     }

@@ -1,3 +1,4 @@
+import { routeViaMinimalWinding } from "../route-via-minimal-winding"
 import { distance } from "../geometry"
 import type { FanoutRoutePlan } from "../types"
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
@@ -21,15 +22,22 @@ export function getPlaneViaReuseAlternative(
     let bestPlan: FanoutRoutePlan | undefined
     const routeParams = {
       ...params,
+      allowSameNetPlaneMerges:
+        params.allowSameNetPlaneMerges || params.allowSameNetMerges,
       bus,
       acceptedPlans: [...params.acceptedPlans, ...plans],
     }
-    for (const via of getExistingPlaneVias(routeParams, connection)) {
+    const availableVias = getExistingPlaneVias(routeParams, connection).sort(
+      (a, b) =>
+        distance(connection.sourcePoint, a.center) -
+        distance(connection.sourcePoint, b.center),
+    )
+    for (const [viaIndex, via] of availableVias.entries()) {
       const forwardDistance =
         directionSign(direction) *
         (getAxis(via.center, direction) -
           getAxis(connection.sourcePoint, direction))
-      if (forwardDistance < -1e-9) continue
+      if (forwardDistance < -1e-9 && originalPlan) continue
       for (const path of getStraightOr45ConnectorVariants(
         connection.sourcePoint,
         via.center,
@@ -63,6 +71,77 @@ export function getPlaneViaReuseAlternative(
         if (longerThanOriginal || addsVias || losesEndpoint) continue
         if (!bestPlan || candidatePlan.length < bestPlan.length - 1e-9)
           bestPlan = candidatePlan
+      }
+      if (
+        viaIndex < 24 &&
+        (!bestPlan ||
+          distance(connection.sourcePoint, via.center) <
+            bestPlan.length - 1e-9) &&
+        (!originalPlan ||
+          distance(connection.sourcePoint, via.center) <
+            originalPlan.length - 1e-9)
+      ) {
+        const margin = Math.max(
+          5 * params.viaDiameter,
+          4 * (params.traceWidth + params.clearance),
+        )
+        const sharedBoundary = {
+          minX: Math.max(
+            bus.sharedBoundary.minX,
+            Math.min(connection.sourcePoint.x, via.center.x) - margin,
+          ),
+          maxX: Math.min(
+            bus.sharedBoundary.maxX,
+            Math.max(connection.sourcePoint.x, via.center.x) + margin,
+          ),
+          minY: Math.max(
+            bus.sharedBoundary.minY,
+            Math.min(connection.sourcePoint.y, via.center.y) - margin,
+          ),
+          maxY: Math.min(
+            bus.sharedBoundary.maxY,
+            Math.max(connection.sourcePoint.y, via.center.y) + margin,
+          ),
+        }
+        const winding = routeViaMinimalWinding({
+          ...routeParams,
+          bus: {
+            ...bus,
+            connections: [connection],
+            sharedBoundary,
+            exitEdge: bus.exitEdge ?? "right",
+          },
+          targetLayer: connection.sourceLayer,
+          terminals: [
+            {
+              connection,
+              viaPoint: connection.sourcePoint,
+              exitPoint: via.center,
+            },
+          ],
+          allowSourceLayerRouting: true,
+          allowSameNetMerges: true,
+          gridStepDivisor: 2,
+          gridStep: params.traceWidth / 4,
+          maximumSearchStates: 120000,
+          maximumRouteOrderAttempts: 1,
+          heuristicWeight: 2,
+        })?.[0]
+        if (
+          winding &&
+          !winding.via &&
+          (!originalPlan || winding.length <= originalPlan.length + 1e-9) &&
+          (!bestPlan || winding.length < bestPlan.length)
+        ) {
+          winding.targetLayer = params.targetLayer
+          // The source-layer path search uses an internal edge to orient its
+          // lattice. A plane route keeps its original logical termination.
+          if (!bus.exitEdge) {
+            delete winding.exitEdge
+            delete winding.cornerBandSide
+          }
+          bestPlan = winding
+        }
       }
     }
     if (!bestPlan) return null

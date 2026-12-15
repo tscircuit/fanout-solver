@@ -621,6 +621,7 @@ function validateBreakoutConnectivity(params: {
   issues: FanoutValidationIssue[]
 }): Set<FanoutRoutePlan> {
   const { plans, inputSrj, sharedBoundary, issues } = params
+  const preloadedCopper = getAllRoutedTraceCopper(inputSrj)
   const connectedPlans = new Set<FanoutRoutePlan>()
   const neighboringPlans = new Map<FanoutRoutePlan, FanoutRoutePlan[]>()
   for (const plan of plans) neighboringPlans.set(plan, [])
@@ -629,7 +630,33 @@ function validateBreakoutConnectivity(params: {
     const first = plans[firstIndex]!
     if (
       first.termination.type === "plane"
-        ? Boolean(first.via)
+        ? Boolean(first.via) ||
+          preloadedCopper.some(
+            (copper) =>
+              connectionsShareElectricalNet(
+                inputSrj,
+                first.connectionName,
+                copper.connectionName,
+              ) &&
+              copper.vias.some(
+                (via) =>
+                  via.spanLayers.includes(
+                    first.termination.type === "plane"
+                      ? first.termination.layer
+                      : "",
+                  ) &&
+                  getPlanSegments(first).some(
+                    (segment) =>
+                      via.spanLayers.includes(segment.layer) &&
+                      distancePointToSegment(
+                        via.center,
+                        segment.start,
+                        segment.end,
+                      ) <=
+                        (via.diameter + segment.width) / 2 + EPSILON,
+                  ),
+              ),
+          )
         : first.segments.some(
             (segment) =>
               pointIsOnBoundary(segment.start, sharedBoundary) ||
