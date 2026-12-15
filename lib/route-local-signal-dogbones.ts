@@ -19,6 +19,7 @@ import {
   getViaSpanLayers,
   getRouteViaSpanLayers,
 } from "./layer-names"
+import { NoLocalDogboneAssignmentError } from "./no-local-dogbone-assignment-error"
 import type {
   FanoutSimplifiedPcbTrace,
   FanoutBusSpec,
@@ -390,7 +391,7 @@ export function routeLocalSignalDogbones(
     ...geometryRules,
     preferredViaPointsByConnectionIndex,
   })
-  if (!sites) throw Error("No collision-free local dogbone assignment")
+  if (!sites) throw new NoLocalDogboneAssignmentError()
   // The matcher works component by component. Check interactions across those
   // assignments too: through vias can collide even on different signal layers.
   for (let i = 0; i < allPrepared.length; i++)
