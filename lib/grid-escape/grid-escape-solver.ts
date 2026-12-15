@@ -1,13 +1,16 @@
-import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { BaseSolver } from "@tscircuit/solver-utils"
 import type { GraphicsObject } from "graphics-debug"
 import { visualizeSimpleRouteJson } from "../visualize-simple-route-json"
 import { createGridEscapePassContext } from "./create-grid-escape-pass-context"
 import type {
+  ConnectionName,
   GridEscapeInput,
   GridEscapePassContext,
   GridEscapeSolverOptions,
   GridEscapeSolverOutput,
+  JobKey,
+  LayerName,
+  WaitingPadKey,
 } from "./grid-escape-types"
 import {
   type GridEscapePassResult,
@@ -47,12 +50,12 @@ function countOpen(result: GridEscapePassResult): number {
  * round or one of the stages between them.
  */
 export class GridEscapeSolver extends BaseSolver {
-  private readonly escapeLayers: readonly string[]
-  private readonly planeLayerByConnection = new Map<string, string>()
+  private readonly escapeLayers: readonly LayerName[]
+  private readonly planeLayerByConnection = new Map<ConnectionName, LayerName>()
   /** Supply pads that take their via first in the next pass. */
-  private readonly preDrop = new Set<string>()
+  private readonly preDrop = new Set<JobKey>()
   /** Waiting pads whose way out is held from the start of the next pass. */
-  private readonly keepOpen = new Set<string>()
+  private readonly keepOpen = new Set<WaitingPadKey>()
   private passCount = 0
   private activeContext: GridEscapePassContext | null = null
   private activePass: Generator<void, GridEscapePassResult> | null = null
@@ -164,6 +167,6 @@ export class GridEscapeSolver extends BaseSolver {
     return visualizeSimpleRouteJson({
       ...this.inputSrj,
       traces: [...(this.inputSrj.traces ?? []), ...escapeTraces],
-    } as SimpleRouteJson)
+    })
   }
 }

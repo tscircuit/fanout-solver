@@ -1,10 +1,14 @@
 import type {
   EscapeJob,
-  GridEscapeConnection,
   GridEscapePassContext,
   GridEscapePoint,
   GridEscapeRoutePoint,
+  JobKey,
+  LayerName,
+  NetMemberId,
+  PositionKey,
 } from "./grid-escape-types"
+import { isConnectionJob } from "./is-connection-job"
 import type {
   LatticePath,
   LatticePlan,
@@ -19,101 +23,195 @@ const COLLINEAR_TOLERANCE = 1e-9
 
 /** The id of the point where a signal leaves the lattice for the downstream
  * router. */
-function getExitPointId(jobKey: string, traceIndex: number): string {
+function getExitPointId(jobKey: JobKey, traceIndex: number): string {
   return `escape-exit:${jobKey}:${traceIndex}`
 }
 
-/** A planned path as a route: the stub from its ball, the sites it visits
- * with a via at each layer change, and its end at a plane via or a point. */
-function buildPathRoute(
-  ctx: GridEscapePassContext,
-  lattice: SiteLattice,
-  job: EscapeJob,
-  path: LatticePath,
-  /** Starts of the job's paths, as `x,y,layer`: corners that must stay. */
-  branchKeys: ReadonlySet<string>,
-): GridEscapeRoutePoint[] {
-  const { rules, layers } = ctx
-  const wireAt = (n: number, k: number): GridEscapeRoutePoint => ({
-    route_type: "wire",
-    ...lattice.nodeXY(n),
-    width: rules.traceWidth,
-    layer: layers[k]!,
-  })
-  const viaAt = (
+/** Whether a path starts at a pad of another part, off the lattice. */
+function hasOffGridStart(path: LatticePath): boolean {
+  return Boolean(path.from?.offGrid)
+}
+
+/** Writes the planned paths of one lattice as routes. */
+class PathRouteBuilder {
+  constructor(
+    private readonly ctx: GridEscapePassContext,
+    private readonly lattice: SiteLattice,
+  ) {}
+
+  private wireAt(step: LatticeStep): GridEscapeRoutePoint {
+    return {
+      route_type: "wire",
+      ...this.lattice.nodeXY(step.n),
+      width: this.ctx.rules.traceWidth,
+      layer: this.ctx.layers[step.k]!,
+    }
+  }
+
+  private viaAt(
     n: number,
-    from: string,
-    to: string,
-  ): GridEscapeRoutePoint => ({
-    route_type: "via",
-    ...lattice.nodeXY(n),
-    from_layer: from,
-    to_layer: to,
-    via_diameter: rules.viaDiameter,
-    via_hole_diameter: rules.viaHoleDiameter,
-    layers,
-  })
-  const route: GridEscapeRoutePoint[] = []
-  if (path.from)
-    route.push({
-      route_type: "wire",
-      x: path.from.point.x,
-      y: path.from.point.y,
-      width: rules.traceWidth,
-      layer: path.from.point.layer,
-      start_pcb_port_id: path.from.point.pcb_port_id,
-    })
-  route.push(wireAt(path.steps[0]!.n, path.steps[0]!.k))
-  for (let q = 1; q < path.steps.length; q++) {
-    const a = path.steps[q - 1]!
-    const b = path.steps[q]!
-    if (a.n === b.n) route.push(viaAt(a.n, layers[a.k]!, layers[b.k]!))
-    route.push(wireAt(b.n, b.k))
+    change: { from: LayerName; to: LayerName },
+  ): GridEscapeRoutePoint {
+    const { rules, layers } = this.ctx
+    return {
+      route_type: "via",
+      ...this.lattice.nodeXY(n),
+      from_layer: change.from,
+      to_layer: change.to,
+      via_diameter: rules.viaDiameter,
+      via_hole_diameter: rules.viaHoleDiameter,
+      layers,
+    }
   }
-  if (path.via !== null) {
-    route.push(viaAt(path.via, layers[path.steps.at(-1)!.k]!, job.plane!))
-    route.push({
-      route_type: "wire",
-      ...lattice.nodeXY(path.via),
-      width: rules.traceWidth,
-      layer: job.plane!,
-    })
-  }
-  if (path.attach)
-    route.push({
-      route_type: "wire",
-      x: path.attach.x,
-      y: path.attach.y,
-      width: rules.traceWidth,
-      layer: path.attach.layer,
-      end_pcb_port_id: path.attach.pcb_port_id,
-    })
-  // Drop the points in the middle of a straight run, except where another
-  // path of the job branches off.
-  return route.filter((q, index) => {
-    const a = route[index - 1]
-    const b = route[index + 1]
-    if (
-      !a ||
-      !b ||
-      q.route_type !== "wire" ||
-      a.route_type !== "wire" ||
-      b.route_type !== "wire" ||
-      a.layer !== q.layer ||
-      b.layer !== q.layer
-    )
-      return true
-    if (
-      branchKeys.has(
-        `${q.x.toFixed(COORDINATE_DECIMALS)},${q.y.toFixed(COORDINATE_DECIMALS)},${q.layer}`,
+
+  /** A planned path as a route: the stub from its ball, the sites it visits
+   * with a via at each layer change, and its end at a plane via or a point. */
+  build(params: {
+    job: EscapeJob
+    path: LatticePath
+    /** Starts of the job's paths, as `x,y,layer`: corners that must stay. */
+    branchKeys: ReadonlySet<PositionKey>
+  }): GridEscapeRoutePoint[] {
+    const { job, path, branchKeys } = params
+    const { rules, layers } = this.ctx
+    const lattice = this.lattice
+    const route: GridEscapeRoutePoint[] = []
+    if (path.from)
+      route.push({
+        route_type: "wire",
+        x: path.from.point.x,
+        y: path.from.point.y,
+        width: rules.traceWidth,
+        layer: path.from.point.layer,
+        start_pcb_port_id: path.from.point.pcb_port_id,
+      })
+    route.push(this.wireAt(path.steps[0]!))
+    for (let q = 1; q < path.steps.length; q++) {
+      const a = path.steps[q - 1]!
+      const b = path.steps[q]!
+      if (a.n === b.n)
+        route.push(this.viaAt(a.n, { from: layers[a.k]!, to: layers[b.k]! }))
+      route.push(this.wireAt(b))
+    }
+    if (path.via !== null) {
+      route.push(
+        this.viaAt(path.via, {
+          from: layers[path.steps.at(-1)!.k]!,
+          to: job.plane!,
+        }),
       )
-    )
-      return true
-    return (
-      Math.abs((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) >
-      COLLINEAR_TOLERANCE
-    )
+      route.push({
+        route_type: "wire",
+        ...lattice.nodeXY(path.via),
+        width: rules.traceWidth,
+        layer: job.plane!,
+      })
+    }
+    if (path.attach)
+      route.push({
+        route_type: "wire",
+        x: path.attach.x,
+        y: path.attach.y,
+        width: rules.traceWidth,
+        layer: path.attach.layer,
+        end_pcb_port_id: path.attach.pcb_port_id,
+      })
+    // Drop the points in the middle of a straight run, except where another
+    // path of the job branches off.
+    return route.filter((q, index) => {
+      const a = route[index - 1]
+      const b = route[index + 1]
+      if (
+        !a ||
+        !b ||
+        q.route_type !== "wire" ||
+        a.route_type !== "wire" ||
+        b.route_type !== "wire" ||
+        a.layer !== q.layer ||
+        b.layer !== q.layer
+      )
+        return true
+      if (
+        branchKeys.has(
+          `${q.x.toFixed(COORDINATE_DECIMALS)},${q.y.toFixed(COORDINATE_DECIMALS)},${q.layer}`,
+        )
+      )
+        return true
+      return (
+        Math.abs((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) >
+        COLLINEAR_TOLERANCE
+      )
+    })
+  }
+}
+
+/** Adds a job's trial copper; it is told apart by the net of its job. */
+function addTrialCopper(
+  ctx: GridEscapePassContext,
+  trial: { job: EscapeJob; route: GridEscapeRoutePoint[] },
+): void {
+  ctx.copper.addTraces(
+    [
+      {
+        type: "pcb_trace",
+        pcb_trace_id: `trial:${trial.job.key}`,
+        connection_name: trial.job.net,
+        route: trial.route,
+      },
+    ],
+    ctx.rules,
+  )
+}
+
+/** Lays the stub between a point and the site of a step as trial copper
+ * when it clears the trial copper of other nets; says whether it did. */
+function keepStubIfClear(
+  ctx: GridEscapePassContext,
+  params: {
+    lattice: SiteLattice
+    /** Index of the first trial copper. */
+    firstTrialCopper: number
+    job: EscapeJob
+    own: ReadonlySet<NetMemberId>
+    point: GridEscapePoint
+    step: LatticeStep
+  },
+): boolean {
+  const { lattice, job, point } = params
+  const { rules } = ctx
+  const site = lattice.nodeXY(params.step.n)
+  const isClear = lattice.isSegmentClearOfCopperFrom({
+    segment: { a: point, b: site, layer: point.layer },
+    first: params.firstTrialCopper,
+    own: params.own,
   })
+  if (isClear)
+    addTrialCopper(ctx, {
+      job,
+      route: [
+        {
+          route_type: "wire",
+          x: point.x,
+          y: point.y,
+          width: rules.traceWidth,
+          layer: point.layer,
+        },
+        {
+          route_type: "wire",
+          ...site,
+          width: rules.traceWidth,
+          layer: point.layer,
+        },
+      ],
+    })
+  return isClear
+}
+
+/** The plans of one grid's jobs on its lattice. */
+interface LatticePlansParams {
+  lattice: SiteLattice
+  jobs: readonly EscapeJob[]
+  plans: ReadonlyMap<JobKey, LatticePlan>
 }
 
 /**
@@ -127,90 +225,62 @@ function buildPathRoute(
  */
 function findStubsThatDoNotFit(
   ctx: GridEscapePassContext,
-  lattice: SiteLattice,
-  jobs: readonly EscapeJob[],
-  plans: ReadonlyMap<string, LatticePlan>,
-): { openEndPaths: Set<LatticePath>; jobKeysWithoutStart: Set<string> } {
+  params: LatticePlansParams,
+): { openEndPaths: Set<LatticePath>; jobKeysWithoutStart: Set<JobKey> } {
+  const { lattice, jobs, plans } = params
   const openEndPaths = new Set<LatticePath>()
-  const jobKeysWithoutStart = new Set<string>()
-  const { copper, rules } = ctx
-  const firstTrialCopper = copper.items.length
-  const addTrialCopper = (job: EscapeJob, route: GridEscapeRoutePoint[]) =>
-    copper.addTraces(
-      // Trial copper is told apart by the net of its job.
-      [
-        {
-          type: "pcb_trace",
-          pcb_trace_id: `trial:${job.key}`,
-          connection_name: job.net,
-          route,
-        },
-      ],
-      rules,
-    )
+  const jobKeysWithoutStart = new Set<JobKey>()
+  const firstTrialCopper = ctx.copper.items.length
+  const routeBuilder = new PathRouteBuilder(ctx, lattice)
   const plannedJobs = jobs.filter(
     (job) =>
       job.kind !== "reserve" && job.kind !== "door" && plans.has(job.key),
   )
-  const hasOffGridStart = (path: LatticePath) => Boolean(path.from?.offGrid)
   for (const job of plannedJobs)
-    for (const path of plans.get(job.key)!.paths)
-      addTrialCopper(
+    for (const path of plans.get(job.key)!.paths) {
+      let from = path.from
+      if (hasOffGridStart(path)) from = null
+      addTrialCopper(ctx, {
         job,
-        buildPathRoute(
-          ctx,
-          lattice,
+        route: routeBuilder.build({
           job,
-          {
-            ...path,
-            from: hasOffGridStart(path) ? null : path.from,
-            attach: null,
-          },
-          new Set(),
-        ),
-      )
+          path: { ...path, from, attach: null },
+          branchKeys: new Set(),
+        }),
+      })
+    }
   for (const job of plannedJobs) {
     const own = new Set([job.net])
-    const keepIfClear = (point: GridEscapePoint, step: LatticeStep) => {
-      const site = lattice.nodeXY(step.n)
-      const isClear = lattice.isSegmentClearOfCopperFrom(
-        firstTrialCopper,
-        point,
-        site,
-        point.layer,
-        own,
-      )
-      if (isClear)
-        addTrialCopper(job, [
-          {
-            route_type: "wire",
-            x: point.x,
-            y: point.y,
-            width: rules.traceWidth,
-            layer: point.layer,
-          },
-          {
-            route_type: "wire",
-            ...site,
-            width: rules.traceWidth,
-            layer: point.layer,
-          },
-        ])
-      return isClear
-    }
     for (const path of plans.get(job.key)!.paths) {
       if (
         hasOffGridStart(path) &&
-        !keepIfClear(path.from!.point, path.steps[0]!)
+        !keepStubIfClear(ctx, {
+          lattice,
+          firstTrialCopper,
+          job,
+          own,
+          point: path.from!.point,
+          step: path.steps[0]!,
+        })
       ) {
         jobKeysWithoutStart.add(job.key)
         break
       }
-      if (path.attach && !keepIfClear(path.attach, path.steps.at(-1)!))
+      if (
+        path.attach &&
+        !keepStubIfClear(ctx, {
+          lattice,
+          firstTrialCopper,
+          job,
+          own,
+          point: path.attach,
+          step: path.steps.at(-1)!,
+        })
+      )
         openEndPaths.add(path)
     }
   }
-  copper.removeFrom(firstTrialCopper)
+  ctx.copper.removeFrom(firstTrialCopper)
   return { openEndPaths, jobKeysWithoutStart }
 }
 
@@ -222,22 +292,19 @@ function findStubsThatDoNotFit(
  */
 export function emitLatticePlanTraces(
   ctx: GridEscapePassContext,
-  lattice: SiteLattice,
-  jobs: readonly EscapeJob[],
-  plans: ReadonlyMap<string, LatticePlan>,
+  params: LatticePlansParams,
 ): void {
+  const { lattice, jobs, plans } = params
   const { openEndPaths, jobKeysWithoutStart } = findStubsThatDoNotFit(
     ctx,
-    lattice,
-    jobs,
-    plans,
+    params,
   )
+  const routeBuilder = new PathRouteBuilder(ctx, lattice)
   for (const job of jobs) {
-    if (job.kind === "reserve" || job.kind === "door") continue
-    const connection = job.connection as GridEscapeConnection
-    const plan = jobKeysWithoutStart.has(job.key)
-      ? undefined
-      : plans.get(job.key)
+    if (!isConnectionJob(job)) continue
+    const connection = job.connection
+    let plan: LatticePlan | undefined
+    if (!jobKeysWithoutStart.has(job.key)) plan = plans.get(job.key)
     if (!plan) {
       if (job.kind === "plane")
         ctx.supplyJoins.push({
@@ -252,7 +319,7 @@ export function emitLatticePlanTraces(
       })
       continue
     }
-    const branchKeys = new Set(
+    const branchKeys = new Set<PositionKey>(
       plan.paths
         .filter((path) => path.steps.length)
         .map((path) => {
@@ -266,11 +333,10 @@ export function emitLatticePlanTraces(
     ctx.traceCountByJobKey.set(job.key, firstTraceIndex + plan.paths.length)
     const openEnds: GridEscapePoint[] = []
     plan.paths.forEach((plannedPath, index) => {
-      const path = openEndPaths.has(plannedPath)
-        ? { ...plannedPath, attach: null }
-        : plannedPath
+      let path = plannedPath
+      if (openEndPaths.has(plannedPath)) path = { ...plannedPath, attach: null }
       if (plannedPath.attach && !path.attach) openEnds.push(plannedPath.attach)
-      const route = buildPathRoute(ctx, lattice, job, path, branchKeys)
+      const route = routeBuilder.build({ job, path, branchKeys })
       const exitId = getExitPointId(job.key, firstTraceIndex + index)
       ctx.fanoutTraces.push({
         type: "pcb_trace",

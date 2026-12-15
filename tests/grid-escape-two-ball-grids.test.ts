@@ -1,12 +1,42 @@
 import { expect, test } from "bun:test"
 import type {
-  Obstacle,
   SimpleRouteConnection,
   SimpleRouteJson,
 } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { GridEscapePad } from "lib/grid-escape/grid-escape-types"
 import { GridEscapeSolver } from "lib/index"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
+
+/** Column and row of a ball, as `column,row`. */
+type BallKey = string
+
+/** A square ball grid on the top layer, centred on y = 0, by ball key. */
+function createGrid(params: {
+  componentId: string
+  count: number
+  pitch: number
+  centerX: number
+  ballDiameter: number
+}): Map<BallKey, GridEscapePad> {
+  const ballByKey = new Map<BallKey, GridEscapePad>()
+  for (let column = 0; column < params.count; column++)
+    for (let row = 0; row < params.count; row++)
+      ballByKey.set(`${column},${row}`, {
+        type: "rect",
+        shape: "circle",
+        center: {
+          x: params.centerX + (column - (params.count - 1) / 2) * params.pitch,
+          y: (row - (params.count - 1) / 2) * params.pitch,
+        },
+        width: params.ballDiameter,
+        height: params.ballDiameter,
+        layers: ["top"],
+        componentId: params.componentId,
+        connectedTo: [],
+      })
+  return ballByKey
+}
 
 // Two ball grids on the top layer: a 6x6 one at 0.5 mm pitch and a 4x4 one at
 // 0.8 mm pitch beside it. Two centre balls of the first go to two balls of
@@ -15,32 +45,6 @@ import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 // which reaches the ball of the other grid.
 test("plans a signal between two ball grids once", async () => {
   const clearance = 0.09
-  const createGrid = (params: {
-    componentId: string
-    count: number
-    pitch: number
-    centerX: number
-    ballDiameter: number
-  }) => {
-    const ballByKey = new Map<string, Obstacle & { connectedTo: string[] }>()
-    for (let column = 0; column < params.count; column++)
-      for (let row = 0; row < params.count; row++)
-        ballByKey.set(`${column},${row}`, {
-          type: "rect",
-          shape: "circle",
-          center: {
-            x:
-              params.centerX + (column - (params.count - 1) / 2) * params.pitch,
-            y: (row - (params.count - 1) / 2) * params.pitch,
-          },
-          width: params.ballDiameter,
-          height: params.ballDiameter,
-          layers: ["top"],
-          componentId: params.componentId,
-          connectedTo: [],
-        } as Obstacle & { connectedTo: string[] })
-    return ballByKey
-  }
   const fineBalls = createGrid({
     componentId: "U1",
     count: 6,

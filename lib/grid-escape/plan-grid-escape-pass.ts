@@ -1,53 +1,58 @@
 import { collectBallGridJobs } from "./collect-ball-grid-jobs"
-import { findPadAt } from "./create-grid-escape-pass-context"
 import { dropSupplyPad } from "./drop-supply-pad"
 import { emitLatticePlanTraces } from "./emit-lattice-plan-traces"
+import { findPadAt } from "./find-pad-at"
 import type {
   BallGrid,
+  ComponentId,
+  ConnectionName,
   EscapePadShape,
   GridEscapeConnection,
   GridEscapePassContext,
   GridEscapePoint,
   GridEscapeTrace,
+  JobKey,
+  NetMemberId,
   SupplyDropJob,
+  WaitingPadKey,
 } from "./grid-escape-types"
+import { holdRequestedWaysOut } from "./hold-requested-ways-out"
 import { joinSignalPad } from "./join-signal-pad"
 import { LatticeNegotiation } from "./lattice-negotiation"
 import { SiteLattice } from "./site-lattice"
-import { holdRequestedWaysOut } from "./waiting-pad-ways-out"
 
 export interface GridEscapePassResult {
   fanoutTraces: GridEscapeTrace[]
   /** Connections the downstream router still has to route. */
   connections: GridEscapeConnection[]
-  unplannedKeys: string[]
+  unplannedKeys: JobKey[]
   /** Keys of the supply pads among the unplanned jobs. */
-  unplannedSupplyKeys: string[]
-  walledSupplyKeys: string[]
+  unplannedSupplyKeys: JobKey[]
+  walledSupplyKeys: JobKey[]
   /** Keys of the walled-in supply pads whose net has no via anywhere to be
    * joined to: nothing downstream can serve them. */
-  unservedSupplyKeys: string[]
-  closedWaitingPadKeys: string[]
+  unservedSupplyKeys: JobKey[]
+  closedWaitingPadKeys: WaitingPadKey[]
   /** Ball grids whose negotiation ran out of rounds. */
-  outOfRoundsComponentIds: string[]
+  outOfRoundsComponentIds: ComponentId[]
 }
 
-function getSupplyKey(connectionName: string): string {
+function getSupplyKey(connectionName: ConnectionName): JobKey {
   return `${connectionName}#plane0`
 }
 
 function createSupplyDropJob(
   ctx: GridEscapePassContext,
-  connection: GridEscapeConnection,
-  pad: EscapePadShape,
+  params: { connection: GridEscapeConnection; pad: EscapePadShape },
 ): SupplyDropJob {
+  const { connection, pad } = params
   const point = connection.pointsToConnect[0]!
   const own = new Set(
     [
       connection.name,
       connection.source_trace_id,
       ...(pad.connectedTo ?? []),
-    ].filter((id): id is string => Boolean(id)),
+    ].filter((id): id is NetMemberId => Boolean(id)),
   )
   return {
     job: {
@@ -79,7 +84,7 @@ function dropSupplyPadsFirst(ctx: GridEscapePassContext): void {
       continue
     const found = findPadAt(ctx, connection.pointsToConnect[0]!)
     if (!found || ctx.grids.has(found.componentId)) continue
-    const supply = createSupplyDropJob(ctx, connection, found.pad)
+    const supply = createSupplyDropJob(ctx, { connection, pad: found.pad })
     ctx.jobConnectionNames.add(connection.name)
     if (!dropSupplyPad(ctx, supply)) ctx.supplyJoins.push(supply)
   }
@@ -89,10 +94,10 @@ function dropSupplyPadsFirst(ctx: GridEscapePassContext): void {
  * open on a fine grid. Yields after each round of the negotiation. */
 function* planBallGrid(
   ctx: GridEscapePassContext,
-  componentId: string,
-  grid: BallGrid,
+  params: { componentId: ComponentId; grid: BallGrid },
 ): Generator<void, void> {
-  const jobs = collectBallGridJobs(ctx, componentId, grid)
+  const { componentId, grid } = params
+  const jobs = collectBallGridJobs(ctx, params)
   // A field with nothing of this request on it is left alone.
   if (!jobs.length) return
   for (let k = jobs.length - 1; k >= 0; k--) {
@@ -108,13 +113,17 @@ function* planBallGrid(
   }
   if (jobs.every((job) => job.kind === "reserve")) return
 
-  const lattice = new SiteLattice(ctx, grid, componentId === ctx.mainGridId)
-  const negotiation = new LatticeNegotiation(ctx, lattice, jobs)
+  const lattice = new SiteLattice({
+    ctx,
+    grid,
+    isMainGrid: componentId === ctx.mainGridId,
+  })
+  const negotiation = new LatticeNegotiation({ ctx, lattice, jobs })
   yield* negotiation.negotiate()
   if (negotiation.hasRunOutOfRounds)
     ctx.outOfRoundsComponentIds.push(componentId)
   const firstLatticeTrace = ctx.fanoutTraces.length
-  emitLatticePlanTraces(ctx, lattice, jobs, negotiation.plans)
+  emitLatticePlanTraces(ctx, { lattice, jobs, plans: negotiation.plans })
   ctx.copper.addTraces(ctx.fanoutTraces.slice(firstLatticeTrace), ctx.rules)
 
   for (const pending of ctx.pendingJoins.splice(0)) {
@@ -146,8 +155,8 @@ function* planBallGrid(
  * nearest via its net has. */
 function getSupplyJoinConnections(
   ctx: GridEscapePassContext,
-): Map<string, GridEscapeConnection> {
-  const netVias: { x: number; y: number; ids: Set<string> }[] = []
+): Map<ConnectionName, GridEscapeConnection> {
+  const netVias: { x: number; y: number; ids: Set<NetMemberId> }[] = []
   for (const trace of [...ctx.inputTraces, ...ctx.fanoutTraces])
     for (const point of trace.route ?? [])
       if (point.route_type === "via")
@@ -159,10 +168,10 @@ function getSupplyJoinConnections(
               trace.connection_name,
               ...(trace.connectsTo ?? []),
               trace.source_trace_id,
-            ].filter((id): id is string => Boolean(id)),
+            ].filter((id): id is NetMemberId => Boolean(id)),
           ),
         })
-  const joins = new Map<string, GridEscapeConnection>()
+  const joins = new Map<ConnectionName, GridEscapeConnection>()
   for (const supply of ctx.supplyJoins) {
     const { connection } = supply.job
     const point: GridEscapePoint = supply.job.balls[0]!.point
@@ -215,7 +224,7 @@ export function* planGridEscapePass(
       (a[0] === ctx.mainGridId ? 1 : 0) - (b[0] === ctx.mainGridId ? 1 : 0),
   )
   for (const [componentId, grid] of gridOrder) {
-    yield* planBallGrid(ctx, componentId, grid)
+    yield* planBallGrid(ctx, { componentId, grid })
     yield
   }
 
@@ -229,17 +238,16 @@ export function* planGridEscapePass(
       continue
     const point = connection.pointsToConnect[0]!
     ctx.supplyJoins.push(
-      createSupplyDropJob(
-        ctx,
+      createSupplyDropJob(ctx, {
         connection,
-        findPadAt(ctx, point)?.pad ?? {
+        pad: findPadAt(ctx, point)?.pad ?? {
           center: { x: point.x, y: point.y },
           width: 0,
           height: 0,
           connectedTo: [connection.name],
           layers: [point.layer],
         },
-      ),
+      }),
     )
   }
   for (let k = ctx.supplyJoins.length - 1; k >= 0; k--)
@@ -259,9 +267,8 @@ export function* planGridEscapePass(
       return []
     const points =
       ctx.leftoverPoints.get(connection.name) ?? connection.pointsToConnect
-    return points.length >= 2
-      ? [{ ...connection, pointsToConnect: points }]
-      : []
+    if (points.length < 2) return []
+    return [{ ...connection, pointsToConnect: points }]
   })
   const unplannedJobs = ctx.unplannedJobs.filter(
     (unplanned) => !ctx.handledKeys.has(unplanned.key),

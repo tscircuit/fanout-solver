@@ -1,16 +1,17 @@
-import {
-  findPadAt,
-  isPadUnderInputCopper,
-} from "./create-grid-escape-pass-context"
+import { findPadAt } from "./find-pad-at"
 import type {
   BallGrid,
+  ComponentId,
+  ConnectionName,
   EscapeBall,
   EscapeJob,
   EscapePadShape,
-  GridEscapePad,
   GridEscapePassContext,
   GridEscapePoint,
+  NetMemberId,
+  PositionKey,
 } from "./grid-escape-types"
+import { isPadUnderInputCopper } from "./is-pad-under-input-copper"
 
 /** A supply pad off the escape layers still counts as beside the field
  * within this margin of it, in mm. */
@@ -19,7 +20,7 @@ const FIELD_MARGIN_MM = 1.5
 /** A point with no pad under it, as a pad of no size. */
 function barePad(
   point: GridEscapePoint,
-  connectionName: string,
+  connectionName: ConnectionName,
 ): EscapePadShape {
   return {
     center: { x: point.x, y: point.y },
@@ -27,6 +28,56 @@ function barePad(
     height: 0,
     connectedTo: [connectionName],
     layers: [point.layer],
+  }
+}
+
+/** Whether a point is on a pad of a ball grid that is planned. */
+function isOnPlannedGrid(
+  ctx: GridEscapePassContext,
+  point: GridEscapePoint,
+): boolean {
+  const found = findPadAt(ctx, point)
+  return Boolean(found && ctx.grids.has(found.componentId))
+}
+
+/** Whether a point is on a pad of the main grid. */
+function isOnMainGrid(
+  ctx: GridEscapePassContext,
+  point: GridEscapePoint,
+): boolean {
+  return findPadAt(ctx, point)?.componentId === ctx.mainGridId
+}
+
+/** Whether a point lies beside the grid's field, within `FIELD_MARGIN_MM`. */
+function isBesideField(grid: BallGrid, q: GridEscapePoint): boolean {
+  return (
+    q.x > grid.x0 - FIELD_MARGIN_MM &&
+    q.x < grid.x0 + (grid.nx - 1) * grid.pitch + FIELD_MARGIN_MM &&
+    q.y > grid.y0 - FIELD_MARGIN_MM &&
+    q.y < grid.y0 + (grid.ny - 1) * grid.pitch + FIELD_MARGIN_MM
+  )
+}
+
+/** A ball on the rim of its grid is open to the outside on its own layer. */
+function isOnRim(grid: BallGrid, ball: EscapeBall): boolean {
+  const column = Math.round((ball.point.x - grid.x0) / grid.pitch)
+  const row = Math.round((ball.point.y - grid.y0) / grid.pitch)
+  return (
+    column === 0 || row === 0 || column === grid.nx - 1 || row === grid.ny - 1
+  )
+}
+
+/** A point of a connection that is not a ball of the grid, as a ball: on
+ * its pad, or on a bare pad of the connection. */
+function getOffGridBall(
+  ctx: GridEscapePassContext,
+  params: { point: GridEscapePoint; connectionName: ConnectionName },
+): EscapeBall {
+  const { point, connectionName } = params
+  return {
+    point,
+    pad: findPadAt(ctx, point)?.pad ?? barePad(point, connectionName),
+    offGrid: true,
   }
 }
 
@@ -45,36 +96,10 @@ function barePad(
  */
 export function collectBallGridJobs(
   ctx: GridEscapePassContext,
-  componentId: string,
-  grid: BallGrid,
+  params: { componentId: ComponentId; grid: BallGrid },
 ): EscapeJob[] {
+  const { componentId, grid } = params
   const isMainGrid = componentId === ctx.mainGridId
-  const isOnPlannedGrid = (point: GridEscapePoint) => {
-    const found = findPadAt(ctx, point)
-    return Boolean(found && ctx.grids.has(found.componentId))
-  }
-  const isBesideField = (q: GridEscapePoint) =>
-    q.x > grid.x0 - FIELD_MARGIN_MM &&
-    q.x < grid.x0 + (grid.nx - 1) * grid.pitch + FIELD_MARGIN_MM &&
-    q.y > grid.y0 - FIELD_MARGIN_MM &&
-    q.y < grid.y0 + (grid.ny - 1) * grid.pitch + FIELD_MARGIN_MM
-  const offGridBall = (point: GridEscapePoint, name: string): EscapeBall => ({
-    point,
-    pad: findPadAt(ctx, point)?.pad ?? barePad(point, name),
-    offGrid: true,
-  })
-
-  const isOnMainGrid = (point: GridEscapePoint) =>
-    findPadAt(ctx, point)?.componentId === ctx.mainGridId
-  // A ball on the rim of its grid is open to the outside on its own layer.
-  const isOnRim = (ball: EscapeBall) => {
-    const column = Math.round((ball.point.x - grid.x0) / grid.pitch)
-    const row = Math.round((ball.point.y - grid.y0) / grid.pitch)
-    return (
-      column === 0 || row === 0 || column === grid.nx - 1 || row === grid.ny - 1
-    )
-  }
-
   const jobs: EscapeJob[] = []
   // Balls of this grid whose signal the main grid plans.
   const mainGridSignalPads = new Set<EscapePadShape>()
@@ -98,8 +123,8 @@ export function collectBallGridJobs(
       !isMainGrid &&
       !plane &&
       balls.length &&
-      others.some(isOnMainGrid) &&
-      balls.every(isOnRim)
+      others.some((q) => isOnMainGrid(ctx, q)) &&
+      balls.every((ball) => isOnRim(grid, ball))
     ) {
       for (const ball of balls) mainGridSignalPads.add(ball.pad)
       continue
@@ -110,18 +135,26 @@ export function collectBallGridJobs(
       isMainGrid &&
       connection.pointsToConnect.length === 1 &&
       !ctx.jobConnectionNames.has(connection.name) &&
-      (isBesideField(others[0]!) ||
+      (isBesideField(grid, others[0]!) ||
         ctx.escapeLayers.includes(others[0]!.layer)) &&
-      !isOnPlannedGrid(others[0]!)
+      !isOnPlannedGrid(ctx, others[0]!)
     ) {
-      balls.push(offGridBall(others[0]!, connection.name))
+      balls.push(
+        getOffGridBall(ctx, {
+          point: others[0]!,
+          connectionName: connection.name,
+        }),
+      )
       others.length = 0
     }
     if (!balls.length && !plane && isMainGrid && points.length >= 2)
       for (let k = others.length - 1; k >= 0; k--) {
         const q = others[k]!
-        if (!ctx.escapeLayers.includes(q.layer) || isOnPlannedGrid(q)) continue
-        balls.push(offGridBall(q, connection.name))
+        if (!ctx.escapeLayers.includes(q.layer) || isOnPlannedGrid(ctx, q))
+          continue
+        balls.push(
+          getOffGridBall(ctx, { point: q, connectionName: connection.name }),
+        )
         others.splice(k, 1)
       }
     if (!balls.length) continue
@@ -132,7 +165,7 @@ export function collectBallGridJobs(
         connection.name,
         connection.source_trace_id,
         ...balls.flatMap((ball) => ball.pad.connectedTo ?? []),
-      ].filter((id): id is string => Boolean(id)),
+      ].filter((id): id is NetMemberId => Boolean(id)),
     )
     for (const q of connection.pointsToConnect)
       for (const id of findPadAt(ctx, q)?.pad.connectedTo ?? []) own.add(id)
@@ -191,14 +224,14 @@ export function collectBallGridJobs(
     })
   }
   if (isMainGrid) {
-    const requestPoints = new Set(
+    const requestPoints = new Set<PositionKey>(
       jobs.flatMap((job) =>
         job.balls.map(
           (ball) => `${ball.point.x.toFixed(4)},${ball.point.y.toFixed(4)}`,
         ),
       ),
     )
-    for (const pad of ctx.input.obstacles as GridEscapePad[]) {
+    for (const pad of ctx.inputPads) {
       if (
         !pad.componentId ||
         ctx.grids.has(pad.componentId) ||

@@ -1,29 +1,20 @@
-import type { Point2D } from "../types"
-import { isOnBoard } from "./create-grid-escape-pass-context"
-import {
-  isOnLayer,
-  isVia,
-  pointToCopperDistance,
-  segmentToCopperDistance,
-} from "./escape-copper-geometry"
+import type { Bounds, Point2D } from "../types"
 import type {
   BallGrid,
   EscapeBall,
   GridEscapePassContext,
   GridEscapePoint,
+  LayerName,
+  LayerSegment,
+  NetMemberId,
 } from "./grid-escape-types"
-
-/** Moves between sites: the four straight ones first, then the diagonals. */
-export const SITE_MOVES = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-  [1, 1],
-  [1, -1],
-  [-1, 1],
-  [-1, -1],
-] as const
+import { isOnBoard } from "./is-on-board"
+import { isOnLayer } from "./is-on-layer"
+import { isOwnCopper } from "./is-own-copper"
+import { isVia } from "./is-via"
+import { pointToCopperDistance } from "./point-to-copper-distance"
+import { segmentToCopperDistance } from "./segment-to-copper-distance"
+import { SITE_MOVES } from "./site-moves"
 
 /** Rings of sites around the field of a grid that is not the main one. */
 const LOCAL_LATTICE_RINGS = 3
@@ -44,6 +35,28 @@ const TOLERANCE_MM = 1e-6
 /** Blocker list of a site off the board. */
 const OFF_BOARD = [-1]
 
+/** Offsets of the four sites diagonal to a ball from the site below and left
+ * of it, in the order its stub tries them. */
+const STUB_SITE_OFFSETS: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+  [1, 1],
+]
+
+/** The box a lattice spans: the board outline's, or the request's bounds
+ * when it has no outline. */
+function getBoardBox(ctx: GridEscapePassContext): Bounds {
+  const outline = ctx.outline
+  if (!outline) return ctx.input.bounds
+  return {
+    minX: Math.min(...outline.map((q) => q.x)),
+    maxX: Math.max(...outline.map((q) => q.x)),
+    minY: Math.min(...outline.map((q) => q.y)),
+    maxY: Math.max(...outline.map((q) => q.y)),
+  }
+}
+
 /**
  * The via sites of a ball grid: the points midway between four neighbouring
  * balls, continued at the same pitch for `rings` sites beyond the field. A
@@ -62,7 +75,7 @@ export class SiteLattice {
   readonly nx: number
   readonly ny: number
   readonly layerCount: number
-  readonly layerIndexByName: Map<string, number>
+  readonly layerIndexByName: Map<LayerName, number>
   readonly escapeLayerIndexes: number[]
   readonly isEscapeLayer: boolean[]
   /** Copper within trace clearance of each site, per layer. */
@@ -71,31 +84,30 @@ export class SiteLattice {
   readonly viaBlockers: number[][] = []
   private readonly moveBlockerCache = new Map<number, number[]>()
   private readonly traceReach: number
+  private readonly ctx: GridEscapePassContext
+  readonly grid: BallGrid
 
-  constructor(
-    private readonly ctx: GridEscapePassContext,
-    readonly grid: BallGrid,
-    isMainGrid: boolean,
-  ) {
-    const { rules, layers, copper, input } = ctx
+  constructor(params: {
+    ctx: GridEscapePassContext
+    grid: BallGrid
+    isMainGrid: boolean
+  }) {
+    const { ctx, grid, isMainGrid } = params
+    this.ctx = ctx
+    this.grid = grid
+    const { rules, layers, copper } = ctx
     const p = grid.pitch
     this.pitch = p
     this.offGridStubReach = OFF_GRID_STUB_REACH_PITCHES * p
     this.traceReach = rules.halfTraceWidth + rules.clearance - TOLERANCE_MM
     const fieldMaxX = grid.x0 + (grid.nx - 1) * p
     const fieldMaxY = grid.y0 + (grid.ny - 1) * p
-    const outline = ctx.outline
-    const box = outline
-      ? {
-          minX: Math.min(...outline.map((q) => q.x)),
-          maxX: Math.max(...outline.map((q) => q.x)),
-          minY: Math.min(...outline.map((q) => q.y)),
-          maxY: Math.max(...outline.map((q) => q.y)),
-        }
-      : input.bounds
+    const box = getBoardBox(ctx)
     // The main grid's lattice covers the whole board.
-    this.rings = isMainGrid
-      ? Math.ceil(
+    this.rings = LOCAL_LATTICE_RINGS
+    if (isMainGrid)
+      this.rings =
+        Math.ceil(
           Math.max(
             grid.x0 - box.minX,
             box.maxX - fieldMaxX,
@@ -103,7 +115,6 @@ export class SiteLattice {
             box.maxY - fieldMaxY,
           ) / p,
         ) + 1
-      : LOCAL_LATTICE_RINGS
     this.exitRing = this.rings - 1
     this.nx = grid.nx + 1 + 2 * this.rings
     this.ny = grid.ny + 1 + 2 * this.rings
@@ -118,24 +129,18 @@ export class SiteLattice {
     const viaReach = rules.viaRadius + rules.clearance - TOLERANCE_MM
     for (let j = 0; j < this.ny; j++)
       for (let i = 0; i < this.nx; i++) {
-        const x = this.siteX(i)
-        const y = this.siteY(j)
+        const site = { x: this.siteX(i), y: this.siteY(j) }
         const n = this.nodeIndex(i, j)
-        if (!isOnBoard(ctx, x, y)) {
+        if (!isOnBoard(ctx, site)) {
           this.traceBlockers[n] = layers.map(() => OFF_BOARD)
           this.viaBlockers[n] = OFF_BOARD
           continue
         }
         const perLayer: number[][] = layers.map(() => [])
         const viaList: number[] = []
-        for (const index of copper.near(
-          x - LOOKUP_MM,
-          y - LOOKUP_MM,
-          x + LOOKUP_MM,
-          y + LOOKUP_MM,
-        )) {
+        for (const index of copper.nearPoint(site, LOOKUP_MM)) {
           const o = copper.items[index]!
-          const d = pointToCopperDistance(x, y, o)
+          const d = pointToCopperDistance(site, o)
           if (d < viaReach) viaList.push(index)
           // Without via in pad a via land may not overlap a pad of any
           // net, its own included.
@@ -148,7 +153,7 @@ export class SiteLattice {
           // A second hole beside a via already there is too close for any
           // net; the via's own spot may be shared.
           if (isVia(o) && !o.held) {
-            const apart = Math.hypot(o.cx - x, o.cy - y)
+            const apart = Math.hypot(o.cx - site.x, o.cy - site.y)
             if (
               apart > TOLERANCE_MM &&
               apart < rules.viaHoleSpacing - TOLERANCE_MM
@@ -211,71 +216,57 @@ export class SiteLattice {
     return blockers.some((index) => index < 0 || !ownMask[index])
   }
 
-  /** Copper within trace clearance of the move from site (i, j) in
-   * direction `d` on layer `k`. */
-  moveBlockers(i: number, j: number, d: number, k: number): number[] {
-    const key = (this.nodeIndex(i, j) * 8 + d) * this.layerCount + k
+  /** Copper within trace clearance of the move in direction `d` from a
+   * state, the site `n` on layer `k` given as `n * layerCount + k`. */
+  moveBlockers(state: number, d: number): number[] {
+    const n = Math.floor(state / this.layerCount)
+    const k = state % this.layerCount
+    const key = (n * 8 + d) * this.layerCount + k
     const cached = this.moveBlockerCache.get(key)
     if (cached) return cached
+    const i = n % this.nx
+    const j = Math.floor(n / this.nx)
     const move = SITE_MOVES[d]!
-    const a = { x: this.siteX(i), y: this.siteY(j) }
-    const b = { x: this.siteX(i + move[0]), y: this.siteY(j + move[1]) }
+    const segment = {
+      a: { x: this.siteX(i), y: this.siteY(j) },
+      b: { x: this.siteX(i + move[0]), y: this.siteY(j + move[1]) },
+    }
     const layer = this.ctx.layers[k]!
     const list: number[] = []
-    for (const index of this.ctx.copper.near(
-      Math.min(a.x, b.x) - LOOKUP_MM,
-      Math.min(a.y, b.y) - LOOKUP_MM,
-      Math.max(a.x, b.x) + LOOKUP_MM,
-      Math.max(a.y, b.y) + LOOKUP_MM,
-    )) {
+    for (const index of this.ctx.copper.nearSegment(segment, LOOKUP_MM)) {
       const o = this.ctx.copper.items[index]!
       if (!isOnLayer(o, layer)) continue
-      if (segmentToCopperDistance(a, b, o) < this.traceReach) list.push(index)
+      if (segmentToCopperDistance(segment, o) < this.traceReach)
+        list.push(index)
     }
     this.moveBlockerCache.set(key, list)
     return list
   }
 
-  /** Whether a trace from `a` to `b` on a layer clears all copper that
-   * `ownMask` does not mark. */
-  isSegmentClear(
-    a: Point2D,
-    b: Point2D,
-    layer: string,
-    ownMask: Uint8Array,
-  ): boolean {
-    for (const index of this.ctx.copper.near(
-      Math.min(a.x, b.x) - LOOKUP_MM,
-      Math.min(a.y, b.y) - LOOKUP_MM,
-      Math.max(a.x, b.x) + LOOKUP_MM,
-      Math.max(a.y, b.y) + LOOKUP_MM,
-    )) {
+  /** Whether a trace along the segment clears all copper that `ownMask` does
+   * not mark. */
+  isSegmentClear(segment: LayerSegment, ownMask: Uint8Array): boolean {
+    for (const index of this.ctx.copper.nearSegment(segment, LOOKUP_MM)) {
       const o = this.ctx.copper.items[index]!
-      if (ownMask[index] || !isOnLayer(o, layer)) continue
-      if (segmentToCopperDistance(a, b, o) < this.traceReach) return false
+      if (ownMask[index] || !isOnLayer(o, segment.layer)) continue
+      if (segmentToCopperDistance(segment, o) < this.traceReach) return false
     }
     return true
   }
 
-  /** Whether a trace from `a` to `b` on a layer clears the copper added from
-   * index `first` on that is on none of the `own` nets. */
-  isSegmentClearOfCopperFrom(
-    first: number,
-    a: Point2D,
-    b: Point2D,
-    layer: string,
-    own: ReadonlySet<string>,
-  ): boolean {
-    for (const index of this.ctx.copper.near(
-      Math.min(a.x, b.x) - LOOKUP_MM,
-      Math.min(a.y, b.y) - LOOKUP_MM,
-      Math.max(a.x, b.x) + LOOKUP_MM,
-      Math.max(a.y, b.y) + LOOKUP_MM,
-    )) {
+  /** Whether a trace along the segment clears the copper added from index
+   * `first` on that is on none of the `own` nets. */
+  isSegmentClearOfCopperFrom(params: {
+    segment: LayerSegment
+    first: number
+    own: ReadonlySet<NetMemberId>
+  }): boolean {
+    const { segment, first, own } = params
+    for (const index of this.ctx.copper.nearSegment(segment, LOOKUP_MM)) {
       if (index < first) continue
       const o = this.ctx.copper.items[index]!
-      if (!isOnLayer(o, layer) || o.ids.some((id) => own.has(id))) continue
-      if (segmentToCopperDistance(a, b, o) < this.traceReach) return false
+      if (!isOnLayer(o, segment.layer) || isOwnCopper(o, own)) continue
+      if (segmentToCopperDistance(segment, o) < this.traceReach) return false
     }
     return true
   }
@@ -306,9 +297,11 @@ export class SiteLattice {
           if (this.isBlocked(this.traceBlockers[n]![k]!, ownMask)) continue
           if (
             !this.isSegmentClear(
-              { x: ball.point.x, y: ball.point.y },
-              site,
-              ball.point.layer,
+              {
+                a: { x: ball.point.x, y: ball.point.y },
+                b: site,
+                layer: ball.point.layer,
+              },
               ownMask,
             )
           )
@@ -321,19 +314,16 @@ export class SiteLattice {
       Math.round((ball.pad.center.x - this.grid.x0) / this.pitch) + this.rings
     const j =
       Math.round((ball.pad.center.y - this.grid.y0) / this.pitch) + this.rings
-    for (const [di, dj] of [
-      [0, 0],
-      [1, 0],
-      [0, 1],
-      [1, 1],
-    ] as const) {
+    for (const [di, dj] of STUB_SITE_OFFSETS) {
       const n = this.nodeIndex(i + di, j + dj)
       if (this.isBlocked(this.traceBlockers[n]![k!]!, ownMask)) continue
       if (
         !this.isSegmentClear(
-          { x: ball.pad.center.x, y: ball.pad.center.y },
-          { x: this.siteX(i + di), y: this.siteY(j + dj) },
-          ball.point.layer,
+          {
+            a: { x: ball.pad.center.x, y: ball.pad.center.y },
+            b: { x: this.siteX(i + di), y: this.siteY(j + dj) },
+            layer: ball.point.layer,
+          },
           ownMask,
         )
       )

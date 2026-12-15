@@ -1,12 +1,42 @@
 import { expect, test } from "bun:test"
 import type {
-  Obstacle,
   SimpleRouteConnection,
   SimpleRouteJson,
 } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { GridEscapePad } from "lib/grid-escape/grid-escape-types"
 import { GridEscapeSolver } from "lib/index"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
+
+/** Column and row of a ball, as `column,row`. */
+type BallKey = string
+
+/** A square ball grid at 0.5 mm pitch on the top layer, by ball key. */
+function createGrid(params: {
+  componentId: string
+  count: number
+  centerX: number
+  centerY: number
+}): Map<BallKey, GridEscapePad> {
+  const pitch = 0.5
+  const ballByKey = new Map<BallKey, GridEscapePad>()
+  for (let column = 0; column < params.count; column++)
+    for (let row = 0; row < params.count; row++)
+      ballByKey.set(`${column},${row}`, {
+        type: "rect",
+        shape: "circle",
+        center: {
+          x: params.centerX + (column - (params.count - 1) / 2) * pitch,
+          y: params.centerY + (row - (params.count - 1) / 2) * pitch,
+        },
+        width: 0.23,
+        height: 0.23,
+        layers: ["top"],
+        componentId: params.componentId,
+        connectedTo: [],
+      })
+  return ballByKey
+}
 
 // Two ball grids at 0.5 mm pitch on the top layer: an 8x8 one, whose lattice
 // spans the board, and a 6x6 one that sits 0.13 mm and 0.07 mm off that
@@ -16,31 +46,6 @@ import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 // lattice first and the board-wide lattice goes on from where that stopped.
 test("an inner ball of a second grid leaves through its own lattice", async () => {
   const clearance = 0.09
-  const createGrid = (params: {
-    componentId: string
-    count: number
-    centerX: number
-    centerY: number
-  }) => {
-    const pitch = 0.5
-    const ballByKey = new Map<string, Obstacle & { connectedTo: string[] }>()
-    for (let column = 0; column < params.count; column++)
-      for (let row = 0; row < params.count; row++)
-        ballByKey.set(`${column},${row}`, {
-          type: "rect",
-          shape: "circle",
-          center: {
-            x: params.centerX + (column - (params.count - 1) / 2) * pitch,
-            y: params.centerY + (row - (params.count - 1) / 2) * pitch,
-          },
-          width: 0.23,
-          height: 0.23,
-          layers: ["top"],
-          componentId: params.componentId,
-          connectedTo: [],
-        } as Obstacle & { connectedTo: string[] })
-    return ballByKey
-  }
   const mainBalls = createGrid({
     componentId: "U1",
     count: 8,

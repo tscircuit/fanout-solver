@@ -5,6 +5,7 @@ import type {
   SimpleRouteJson,
 } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { GridEscapePad } from "lib/grid-escape/grid-escape-types"
 import { GridEscapeSolver } from "lib/index"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 
@@ -20,11 +21,11 @@ const GROUND_BALL_INDEXES = [14, 15, 20, 21]
 // ground pad on the via site the four balls share. The board does not allow
 // via in pad, so no via may land on that pad although it is the same net.
 test("places no via on a pad of its own net when via in pad is off", async () => {
-  const balls: Obstacle[] = Array.from(
+  const balls: GridEscapePad[] = Array.from(
     { length: GRID_SIZE * GRID_SIZE },
-    (_, index) => ({
-      type: "rect" as const,
-      shape: "circle" as const,
+    (_, index): GridEscapePad => ({
+      type: "rect",
+      shape: "circle",
       center: {
         x: ((index % GRID_SIZE) - 2.5) * PITCH_MM,
         y: (Math.floor(index / GRID_SIZE) - 2.5) * PITCH_MM,
@@ -33,7 +34,7 @@ test("places no via on a pad of its own net when via in pad is off", async () =>
       height: BALL_DIAMETER_MM,
       layers: ["top"],
       componentId: "U1",
-      connectedTo: [] as string[],
+      connectedTo: [],
     }),
   )
   const grounds: SimpleRouteConnection[] = GROUND_BALL_INDEXES.map(

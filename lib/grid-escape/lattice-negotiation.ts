@@ -3,8 +3,12 @@ import type {
   EscapeJob,
   GridEscapePassContext,
   GridEscapePoint,
+  JobKey,
+  LayerSegment,
+  NetName,
 } from "./grid-escape-types"
-import { SITE_MOVES, type SiteLattice } from "./site-lattice"
+import type { SiteLattice } from "./site-lattice"
+import { SITE_MOVES } from "./site-moves"
 
 /** Most rounds of rip-up and reroute before the plan is made legal by
  * leaving jobs out. */
@@ -41,7 +45,7 @@ export interface LatticeStep {
 }
 
 /** A point beyond the lattice, with the step its signal leaves from. */
-export type UnreachedPoint = GridEscapePoint & { exitFrom?: LatticeStep }
+type UnreachedPoint = GridEscapePoint & { exitFrom?: LatticeStep }
 
 export interface LatticePath {
   /** The ball the path's stub starts at; `null` when it branches off the
@@ -67,6 +71,93 @@ export interface LatticePlan {
 
 type SearchSource = { s: number; c: number; ball?: EscapeBall }
 
+/** An entry of the search heap: cost plus heuristic, cost, state. */
+type HeapEntry = [number, number, number]
+
+/** The join resource a plan ends on, if any. */
+function getJoinResource(plan: LatticePlan): number | undefined {
+  return plan.paths.find((path) => path.join !== undefined)?.join
+}
+
+/**
+ * Where a signal's search may end while some of its points are pending: on
+ * a site whose stub reaches a point inside the lattice, or, for points beyond
+ * it, on an exit ring site of an escape layer.
+ */
+class SignalTargets {
+  /** The stub under test from a site to a point. One object serves every
+   * test, so that the search allocates none. */
+  private readonly stub: LayerSegment = {
+    a: { x: 0, y: 0 },
+    b: { x: 0, y: 0 },
+    layer: "",
+  }
+
+  constructor(
+    private readonly params: {
+      ctx: GridEscapePassContext
+      lattice: SiteLattice
+      inside: GridEscapePoint[]
+      outside: GridEscapePoint[]
+      ownMask: Uint8Array
+    },
+  ) {}
+
+  /** The nearest point of the net a site's stub reaches on a layer. */
+  nearestInside(
+    n: number,
+    k: number,
+  ): { point: GridEscapePoint; distance: number } | null {
+    const { ctx, lattice, inside, ownMask } = this.params
+    const site = lattice.nodeXY(n)
+    const stub = this.stub
+    let best: { point: GridEscapePoint; distance: number } | null = null
+    for (const q of inside) {
+      if (ctx.layers[k] !== q.layer) continue
+      const distance = Math.hypot(site.x - q.x, site.y - q.y)
+      if (!(distance < lattice.offGridStubReach)) continue
+      if (best !== null && !(distance < best.distance)) continue
+      stub.a = site
+      stub.b = q
+      stub.layer = q.layer
+      if (lattice.isSegmentClear(stub, ownMask)) best = { point: q, distance }
+    }
+    return best
+  }
+
+  /** The extra cost to end at site `n` on layer `k`; `null` where the path
+   * cannot end. */
+  goalAt(n: number, k: number): number | null {
+    const { lattice, outside } = this.params
+    let best = this.nearestInside(n, k)?.distance ?? null
+    if (
+      outside.length &&
+      lattice.isEscapeLayer[k] &&
+      lattice.ringOf(n % lattice.nx, Math.floor(n / lattice.nx)) >=
+        lattice.exitRing
+    ) {
+      const site = lattice.nodeXY(n)
+      const distance =
+        EXIT_DISTANCE_WEIGHT *
+        Math.min(...outside.map((q) => Math.hypot(site.x - q.x, site.y - q.y)))
+      if (best === null || distance < best) best = distance
+    }
+    return best
+  }
+
+  heuristic(n: number): number {
+    const { lattice, inside, outside } = this.params
+    if (outside.length) return 0
+    const site = lattice.nodeXY(n)
+    let nearest = Infinity
+    for (const q of inside)
+      nearest = Math.min(nearest, Math.hypot(site.x - q.x, site.y - q.y))
+    return (
+      Math.max(0, nearest - lattice.offGridStubReach) * HEURISTIC_COST_PER_MM
+    )
+  }
+}
+
 /**
  * Plans every job of one ball grid on its site lattice with negotiated
  * congestion: each job is routed at the least cost, sites and diagonal
@@ -75,17 +166,24 @@ type SearchSource = { s: number; c: number; ball?: EscapeBall }
  * crossing of the two diagonals of a lattice cell on a layer.
  */
 export class LatticeNegotiation {
-  readonly plans = new Map<string, LatticePlan>()
+  readonly plans = new Map<JobKey, LatticePlan>()
   /** Sites each ball's stub can end on. */
   readonly ballSites = new Map<EscapeBall, number[]>()
   /** Nets on each resource, with how many of the net's jobs use it. */
-  private readonly occupancy = new Map<number, Map<string, number>>()
+  private readonly occupancy = new Map<number, Map<NetName, number>>()
   private readonly history: Float64Array
-  private readonly ownMaskByJobKey = new Map<string, Uint8Array>()
+  private readonly ownMaskByJobKey = new Map<JobKey, Uint8Array>()
   private readonly dist: Float64Array
   private readonly prev: Int32Array
   private readonly touched: number[] = []
-  private currentNet = ""
+  /** Binary heap of the running search. */
+  private readonly heap: HeapEntry[] = []
+  /** Heuristic of the running search. */
+  private searchHeuristic: (n: number) => number = () => 0
+  /** State whose moves the running search relaxes; -2 while it relaxes its
+   * sources. */
+  private expanding = -2
+  private currentNet: NetName = ""
   private presentFactor = INITIAL_PRESENT_FACTOR
   /** While set, a resource of another net is not passable at all. */
   private strict = false
@@ -93,12 +191,19 @@ export class LatticeNegotiation {
    * were routed around other nets or left out to make the plan legal. */
   hasRunOutOfRounds = false
   private readonly L: number
+  private readonly ctx: GridEscapePassContext
+  private readonly lattice: SiteLattice
+  private readonly jobs: EscapeJob[]
 
-  constructor(
-    private readonly ctx: GridEscapePassContext,
-    private readonly lattice: SiteLattice,
-    private readonly jobs: EscapeJob[],
-  ) {
+  constructor(params: {
+    ctx: GridEscapePassContext
+    lattice: SiteLattice
+    jobs: EscapeJob[]
+  }) {
+    const { ctx, lattice, jobs } = params
+    this.ctx = ctx
+    this.lattice = lattice
+    this.jobs = jobs
     const { nx, ny, layerCount } = lattice
     this.L = layerCount
     this.history = new Float64Array(2 * nx * ny * layerCount)
@@ -124,7 +229,7 @@ export class LatticeNegotiation {
     return this.lattice.nx * this.lattice.ny * this.L + n * this.L + k
   }
 
-  private otherNetsOn(resource: number, net: string): number {
+  private otherNetsOn(resource: number, net: NetName): number {
     const nets = this.occupancy.get(resource)
     if (!nets) return 0
     let count = 0
@@ -132,13 +237,27 @@ export class LatticeNegotiation {
     return count
   }
 
-  private occupy(resource: number, net: string, delta: number): void {
+  /** The nets on a resource, recorded from now on if it had none. */
+  private netsOn(resource: number): Map<NetName, number> {
     let nets = this.occupancy.get(resource)
     if (!nets) {
       nets = new Map()
       this.occupancy.set(resource, nets)
     }
-    nets.set(net, (nets.get(net) ?? 0) + delta)
+    return nets
+  }
+
+  /** Records one more use of a resource by a job of the net. */
+  private occupy(resource: number, net: NetName): void {
+    const nets = this.netsOn(resource)
+    nets.set(net, (nets.get(net) ?? 0) + 1)
+    if (nets.get(net)! <= 0) nets.delete(net)
+  }
+
+  /** Records one use fewer of a resource by a job of the net. */
+  private vacate(resource: number, net: NetName): void {
+    const nets = this.netsOn(resource)
+    nets.set(net, (nets.get(net) ?? 0) - 1)
     if (nets.get(net)! <= 0) nets.delete(net)
   }
 
@@ -164,6 +283,55 @@ export class LatticeNegotiation {
     return cost
   }
 
+  /** Distance from site `n` to a point, in mm. */
+  private siteDistance(n: number, point: GridEscapePoint): number {
+    const site = this.lattice.nodeXY(n)
+    return Math.hypot(site.x - point.x, site.y - point.y)
+  }
+
+  private pushHeap(entry: HeapEntry): void {
+    const heap = this.heap
+    heap.push(entry)
+    let i = heap.length - 1
+    while (i > 0) {
+      const up = (i - 1) >> 1
+      if (heap[up]![0] <= heap[i]![0]) break
+      ;[heap[up], heap[i]] = [heap[i]!, heap[up]!]
+      i = up
+    }
+  }
+
+  private popHeap(): HeapEntry {
+    const heap = this.heap
+    const top = heap[0]!
+    const last = heap.pop()!
+    if (heap.length) {
+      heap[0] = last
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1
+        const r = l + 1
+        let m = i
+        if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l
+        if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r
+        if (m === i) break
+        ;[heap[m], heap[i]] = [heap[i]!, heap[m]!]
+        i = m
+      }
+    }
+    return top
+  }
+
+  /** Reaches state `s` at cost `g` from the state being expanded. */
+  private relax(s: number, g: number): void {
+    const dist = this.dist
+    if (dist[s] === Infinity || Number.isNaN(dist[s])) this.touched.push(s)
+    if (!(g < dist[s]!)) return
+    dist[s] = g
+    this.prev[s] = this.expanding
+    this.pushHeap([g + this.searchHeuristic(Math.floor(s / this.L)), g, s])
+  }
+
   /**
    * Multi-source A-star over (site, layer) states. `goalAt` gives the extra
    * cost to finish at a state, or `null` where the path cannot end.
@@ -177,11 +345,12 @@ export class LatticeNegotiation {
     movesOnlyOn: number | null
     allowVias: boolean
   }): LatticeStep[] | null {
-    const { goalAt, heuristic, ownMask, movesOnlyOn } = params
+    const { goalAt, ownMask, movesOnlyOn } = params
     const lattice = this.lattice
     const dist = this.dist
     const prev = this.prev
     const touched = this.touched
+    const heap = this.heap
     const L = this.L
     const { nx, ny } = lattice
     for (const s of touched) {
@@ -189,50 +358,16 @@ export class LatticeNegotiation {
       prev[s] = -1
     }
     touched.length = 0
-    // Binary heap of [cost + heuristic, cost, state].
-    const heap: [number, number, number][] = []
-    const push = (f: number, g: number, s: number) => {
-      heap.push([f, g, s])
-      let i = heap.length - 1
-      while (i > 0) {
-        const up = (i - 1) >> 1
-        if (heap[up]![0] <= heap[i]![0]) break
-        ;[heap[up], heap[i]] = [heap[i]!, heap[up]!]
-        i = up
-      }
-    }
-    const pop = () => {
-      const top = heap[0]!
-      const last = heap.pop()!
-      if (heap.length) {
-        heap[0] = last
-        let i = 0
-        for (;;) {
-          const l = 2 * i + 1
-          const r = l + 1
-          let m = i
-          if (l < heap.length && heap[l]![0] < heap[m]![0]) m = l
-          if (r < heap.length && heap[r]![0] < heap[m]![0]) m = r
-          if (m === i) break
-          ;[heap[m], heap[i]] = [heap[i]!, heap[m]!]
-          i = m
-        }
-      }
-      return top
-    }
-    const relax = (s: number, g: number, from: number) => {
-      if (dist[s] === Infinity || Number.isNaN(dist[s])) touched.push(s)
-      if (!(g < dist[s]!)) return
-      dist[s] = g
-      prev[s] = from
-      push(g + heuristic(Math.floor(s / L)), g, s)
-    }
-    for (const { s, c } of params.sources) relax(s, c, -2)
+    heap.length = 0
+    this.searchHeuristic = params.heuristic
+    this.expanding = -2
+    for (const { s, c } of params.sources) this.relax(s, c)
     let goal = -1
     let goalCost = Infinity
     while (heap.length) {
-      const [f, g, s] = pop()
+      const [f, g, s] = this.popHeap()
       if (g > dist[s]! || f >= goalCost) continue
+      this.expanding = s
       const n = Math.floor(s / L)
       const k = s % L
       const extra = goalAt(n, k)
@@ -255,8 +390,7 @@ export class LatticeNegotiation {
           const nn = lattice.nodeIndex(ni, nj)
           if (lattice.isBlocked(lattice.traceBlockers[nn]![k]!, ownMask))
             continue
-          if (lattice.isBlocked(lattice.moveBlockers(i, j, d, k), ownMask))
-            continue
+          if (lattice.isBlocked(lattice.moveBlockers(s, d), ownMask)) continue
           let cost =
             (d >= 4 ? DIAGONAL_MOVE_COST : STRAIGHT_MOVE_COST) +
             this.resourceCost(this.siteResource(nn, k))
@@ -267,7 +401,7 @@ export class LatticeNegotiation {
                 k,
               ),
             )
-          relax(nn * L + k, g + cost, s)
+          this.relax(nn * L + k, g + cost)
         }
       }
       if (params.allowVias && this.canHoldVia(n, ownMask)) {
@@ -276,7 +410,7 @@ export class LatticeNegotiation {
           this.viaCost(n) -
           this.resourceCost(this.siteResource(n, k))
         for (const k2 of lattice.escapeLayerIndexes)
-          if (k2 !== k) relax(n * L + k2, g + cost, s)
+          if (k2 !== k) this.relax(n * L + k2, g + cost)
       }
     }
     if (goal < 0) return null
@@ -330,14 +464,16 @@ export class LatticeNegotiation {
     const k = lattice.layerIndexByName.get(ball.point.layer)!
     const starts = this.ballSites.get(ball)!
     if (!starts.length) return empty
-    const distanceTo = (n: number) => {
-      const site = lattice.nodeXY(n)
-      return Math.hypot(site.x - ball.point.x, site.y - ball.point.y)
-    }
-    const nearest = Math.min(...starts.map(distanceTo))
+    const nearest = Math.min(
+      ...starts.map((n) => this.siteDistance(n, ball.point)),
+    )
     const steps = this.search({
       sources: this.stubSources(ball, k),
-      goalAt: (n) => (distanceTo(n) > nearest + DOOR_LENGTH_MM ? 0 : null),
+      goalAt: (n) => {
+        if (this.siteDistance(n, ball.point) > nearest + DOOR_LENGTH_MM)
+          return 0
+        return null
+      },
       heuristic: () => 0,
       ownMask,
       movesOnlyOn: k,
@@ -361,22 +497,24 @@ export class LatticeNegotiation {
       movesOnlyOn: k,
       allowVias: false,
     }
-    const steps =
-      this.search({
+    let steps = this.search({
+      ...shared,
+      sources,
+      goalAt: (n, kk) => {
+        if (!this.canHoldVia(n, ownMask)) return null
+        return this.viaCost(n) - this.resourceCost(this.siteResource(n, kk))
+      },
+    })
+    if (steps === null)
+      steps = this.search({
         ...shared,
         sources,
-        goalAt: (n, kk) =>
-          this.canHoldVia(n, ownMask)
-            ? this.viaCost(n) - this.resourceCost(this.siteResource(n, kk))
-            : null,
-      }) ??
-      this.search({
-        ...shared,
-        sources,
-        goalAt: (n, kk) =>
-          (this.occupancy.get(this.siteResource(n, kk))?.get(job.net) ?? 0) > 0
-            ? 0
-            : null,
+        goalAt: (n, kk) => {
+          const uses =
+            this.occupancy.get(this.siteResource(n, kk))?.get(job.net) ?? 0
+          if (uses > 0) return 0
+          return null
+        },
       })
     if (!steps) return null
     const resources = new Set<number>()
@@ -427,55 +565,17 @@ export class LatticeNegotiation {
     while (pending.length) {
       const inside = pending.filter((q) => lattice.contains(q))
       const outside = pending.filter((q) => !lattice.contains(q))
-      // The nearest point of the net a site's stub reaches on a layer.
-      const nearestInside = (n: number, k: number) => {
-        const site = lattice.nodeXY(n)
-        let best: { point: GridEscapePoint; distance: number } | null = null
-        for (const q of inside) {
-          if (ctx.layers[k] !== q.layer) continue
-          const distance = Math.hypot(site.x - q.x, site.y - q.y)
-          if (
-            distance < lattice.offGridStubReach &&
-            (best === null || distance < best.distance) &&
-            lattice.isSegmentClear(site, q, q.layer, ownMask)
-          )
-            best = { point: q, distance }
-        }
-        return best
-      }
-      const goalAt = (n: number, k: number) => {
-        let best = nearestInside(n, k)?.distance ?? null
-        if (
-          outside.length &&
-          lattice.isEscapeLayer[k] &&
-          lattice.ringOf(n % lattice.nx, Math.floor(n / lattice.nx)) >=
-            lattice.exitRing
-        ) {
-          const site = lattice.nodeXY(n)
-          const distance =
-            EXIT_DISTANCE_WEIGHT *
-            Math.min(
-              ...outside.map((q) => Math.hypot(site.x - q.x, site.y - q.y)),
-            )
-          if (best === null || distance < best) best = distance
-        }
-        return best
-      }
-      const heuristic = (n: number) => {
-        if (outside.length) return 0
-        const site = lattice.nodeXY(n)
-        let nearest = Infinity
-        for (const q of inside)
-          nearest = Math.min(nearest, Math.hypot(site.x - q.x, site.y - q.y))
-        return (
-          Math.max(0, nearest - lattice.offGridStubReach) *
-          HEURISTIC_COST_PER_MM
-        )
-      }
+      const targets = new SignalTargets({
+        ctx,
+        lattice,
+        inside,
+        outside,
+        ownMask,
+      })
       const steps = this.search({
         sources: [...sources, ...treeStates],
-        goalAt,
-        heuristic,
+        goalAt: (n, k) => targets.goalAt(n, k),
+        heuristic: (n) => targets.heuristic(n),
         ownMask,
         movesOnlyOn: null,
         allowVias: true,
@@ -485,7 +585,7 @@ export class LatticeNegotiation {
         break
       }
       const end = steps.at(-1)!
-      const attach = nearestInside(end.n, end.k)?.point ?? null
+      const attach = targets.nearestInside(end.n, end.k)?.point ?? null
       this.addPathResources(steps, resources)
       // A path that starts at a tree state is not a new stub.
       const startState = steps[0]!.n * L + steps[0]!.k
@@ -533,13 +633,13 @@ export class LatticeNegotiation {
   private release(job: EscapeJob): void {
     const plan = this.plans.get(job.key)
     if (!plan) return
-    for (const resource of plan.resources) this.occupy(resource, job.net, -1)
+    for (const resource of plan.resources) this.vacate(resource, job.net)
     this.plans.delete(job.key)
   }
 
   private commit(job: EscapeJob, plan: LatticePlan): void {
     this.plans.set(job.key, plan)
-    for (const resource of plan.resources) this.occupy(resource, job.net, 1)
+    for (const resource of plan.resources) this.occupy(resource, job.net)
   }
 
   /**
@@ -558,8 +658,7 @@ export class LatticeNegotiation {
         // A job keeps its place in `plans` from round to round.
         const old = this.plans.get(job.key)
         if (old)
-          for (const resource of old.resources)
-            this.occupy(resource, job.net, -1)
+          for (const resource of old.resources) this.vacate(resource, job.net)
         const plan = this.routeJob(job)
         if (plan) this.commit(job, plan)
         else this.plans.delete(job.key)
@@ -586,7 +685,7 @@ export class LatticeNegotiation {
 
   private dropUntilLegal(): void {
     for (;;) {
-      let worst: string | null = null
+      let worst: JobKey | null = null
       let worstShared = 0
       for (const [key, plan] of this.plans) {
         const shared = plan.resources.filter(
@@ -618,9 +717,7 @@ export class LatticeNegotiation {
    * pad with a via. Supply pads without one lose their plan. */
   private dropUngroundedJoins(): void {
     const jobByKey = new Map(this.jobs.map((job) => [job.key, job]))
-    const joinOf = (plan: LatticePlan) =>
-      plan.paths.find((path) => path.join !== undefined)?.join
-    const grounded = new Set<string>()
+    const grounded = new Set<JobKey>()
     for (const [key, plan] of this.plans)
       if (plan.paths.some((path) => path.via !== null)) grounded.add(key)
     let hasChanged = true
@@ -628,7 +725,7 @@ export class LatticeNegotiation {
       hasChanged = false
       for (const [key, plan] of this.plans) {
         if (grounded.has(key)) continue
-        const join = joinOf(plan)
+        const join = getJoinResource(plan)
         if (join === undefined) continue
         const net = jobByKey.get(key)!.net
         for (const other of grounded)
@@ -647,7 +744,7 @@ export class LatticeNegotiation {
       if (
         job.kind === "signal" ||
         grounded.has(key) ||
-        joinOf(plan) === undefined
+        getJoinResource(plan) === undefined
       )
         continue
       this.release(job)

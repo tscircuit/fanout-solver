@@ -1,12 +1,21 @@
 import { expect, test } from "bun:test"
 import type {
-  Obstacle,
   SimpleRouteConnection,
   SimpleRouteJson,
 } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { GridEscapePad } from "lib/grid-escape/grid-escape-types"
 import { GridEscapeSolver } from "lib/index"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
+
+/** Column and row of a ball, as `column,row`. */
+type BallKey = string
+
+/** Layer of the edge point of a signal: top and bottom by turns. */
+function getEdgePointLayer(index: number): string {
+  if (index % 2) return "bottom"
+  return "top"
+}
 
 // A 6x6 ball grid at 0.8 mm pitch in a request with no outline. Six inner
 // balls go to points on the lower edge of its bounds that are 0.3 mm apart,
@@ -22,7 +31,7 @@ test("stubs to points closer together than the lattice clear each other", async 
   const pointSpacing = 0.3
   const halfSide = ((ballsPerSide - 1) / 2) * pitch + 1.137
 
-  const ballByKey = new Map<string, Obstacle & { connectedTo: string[] }>()
+  const ballByKey = new Map<BallKey, GridEscapePad>()
   for (let column = 0; column < ballsPerSide; column++)
     for (let row = 0; row < ballsPerSide; row++)
       ballByKey.set(`${column},${row}`, {
@@ -37,7 +46,7 @@ test("stubs to points closer together than the lattice clear each other", async 
         layers: ["top"],
         componentId: "U1",
         connectedTo: [],
-      } as Obstacle & { connectedTo: string[] })
+      })
 
   const signals: SimpleRouteConnection[] = Array.from(
     { length: signalCount },
@@ -54,7 +63,7 @@ test("stubs to points closer together than the lattice clear each other", async 
           {
             x: (index - (signalCount - 1) / 2) * pointSpacing + 0.031,
             y: -halfSide,
-            layer: index % 2 ? "bottom" : "top",
+            layer: getEdgePointLayer(index),
             pointId: `${name}:edge`,
           },
         ],

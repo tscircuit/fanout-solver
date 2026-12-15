@@ -5,8 +5,23 @@ import type {
   SimpleRouteJson,
 } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { GridEscapePad } from "lib/grid-escape/grid-escape-types"
 import { GridEscapeSolver } from "lib/index"
+import type { Point2D } from "lib/types"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
+
+/** Column and row of a ball, as `column,row`. */
+type BallKey = string
+
+const PITCH_MM = 0.5
+
+/** Centre of the ball in a column and row of the grid. */
+function getBallCenter(column: number, row: number): Point2D {
+  return {
+    x: (column - 2.5) * PITCH_MM,
+    y: (row - 2.5) * PITCH_MM,
+  }
+}
 
 // A 6x6 ball grid at 0.5 mm pitch on the top layer. Its four centre balls go
 // to a row of pads beside the package: down a via between the balls, out on
@@ -14,39 +29,36 @@ import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 // plane on inner1, and one ball belongs to a net of a later request, whose
 // other pad is beside the row, so a via site stays free for it.
 test("escapes a fine-pitch ball grid through vias between its balls", async () => {
-  const pitch = 0.5
   const ballDiameter = 0.23
   const clearance = 0.09
-  const ballAt = (column: number, row: number) => ({
-    x: (column - 2.5) * pitch,
-    y: (row - 2.5) * pitch,
-  })
   const balls: Obstacle[] = []
-  const ballByKey = new Map<string, Obstacle>()
+  const ballByKey = new Map<BallKey, Obstacle>()
   for (let column = 0; column < 6; column++)
     for (let row = 0; row < 6; row++) {
-      const ball = {
-        type: "rect" as const,
-        shape: "circle" as const,
-        center: ballAt(column, row),
+      const ball: GridEscapePad = {
+        type: "rect",
+        shape: "circle",
+        center: getBallCenter(column, row),
         width: ballDiameter,
         height: ballDiameter,
         layers: ["top"],
         componentId: "U1",
-        connectedTo: [] as string[],
+        connectedTo: [],
       }
       balls.push(ball)
       ballByKey.set(`${column},${row}`, ball)
     }
-  const headerPads: Obstacle[] = [-0.9, -0.3, 0.3, 0.9].map((y, index) => ({
-    type: "rect" as const,
-    center: { x: 3.5, y },
-    width: 0.4,
-    height: 0.3,
-    layers: ["top"],
-    componentId: "J1",
-    connectedTo: [`signal-${index}`],
-  }))
+  const headerPads: Obstacle[] = [-0.9, -0.3, 0.3, 0.9].map(
+    (y, index): Obstacle => ({
+      type: "rect",
+      center: { x: 3.5, y },
+      width: 0.4,
+      height: 0.3,
+      layers: ["top"],
+      componentId: "J1",
+      connectedTo: [`signal-${index}`],
+    }),
+  )
 
   const signalBalls = ["2,2", "3,2", "2,3", "3,3"]
   const signals: SimpleRouteConnection[] = signalBalls.map((key, index) => {
@@ -88,6 +100,8 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
     connectedTo: ["later"],
   }
 
+  const groundNames = grounds.map((ground) => ground.name)
+
   const inputSrj: SimpleRouteJson = {
     layerCount: 4,
     // Too wide for the channel between two rows of balls on the top layer.
@@ -103,7 +117,7 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
     escapeLayers: ["top", "bottom"],
     buses: [
       {
-        connectionNames: grounds.map((ground) => ground.name),
+        connectionNames: groundNames,
         termination: { type: "plane", layer: "inner1" },
       },
     ],
@@ -118,7 +132,7 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
   // Every connection is complete, so nothing is left for a router.
   expect(output.simpleRouteJson.connections).toEqual([])
   const groundVias = output.fanoutTraces
-    .filter((trace) => trace.connection_name.startsWith("ground-"))
+    .filter((trace) => groundNames.includes(trace.connection_name))
     .map((trace) => trace.route.filter((point) => point.route_type === "via"))
   expect(groundVias.map((vias) => vias.length)).toEqual([1, 1])
   expect(

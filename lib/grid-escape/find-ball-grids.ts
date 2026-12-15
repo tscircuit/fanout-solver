@@ -1,4 +1,4 @@
-import type { BallGrid, GridEscapePad } from "./grid-escape-types"
+import type { BallGrid, ComponentId, GridEscapePad } from "./grid-escape-types"
 
 /** Fewest rows and columns of a grid that has a ball off its rim. With
  * fewer, every ball leaves on its own layer and nothing needs a plan. */
@@ -12,15 +12,34 @@ const LATTICE_TOLERANCE = 1e-3
 
 const PAD_COORDINATE_DECIMALS = 4
 
+/** The smallest gap between neighbouring lines of a sorted list that is
+ * wider than `SAME_LINE_TOLERANCE_MM`. */
+function getSmallestGap(lines: number[]): number {
+  return Math.min(
+    ...lines
+      .slice(1)
+      .map((line, i) => line - lines[i]!)
+      .filter((gap) => gap > SAME_LINE_TOLERANCE_MM),
+  )
+}
+
+/** Whether an offset from the lattice origin is a whole number of pitches,
+ * within `LATTICE_TOLERANCE`. */
+function isOnLattice(offset: number, pitch: number): boolean {
+  return (
+    Math.abs(offset / pitch - Math.round(offset / pitch)) < LATTICE_TOLERANCE
+  )
+}
+
 /**
  * The ball-grid packages of a request: every single-layer pad on one square
  * lattice, at any pitch, with a ball off the rim. Keyed by component id, in
  * the order the packages first appear.
  */
 export function findBallGrids(
-  padsByComponentId: ReadonlyMap<string, GridEscapePad[]>,
-): Map<string, BallGrid> {
-  const grids = new Map<string, BallGrid>()
+  padsByComponentId: ReadonlyMap<ComponentId, GridEscapePad[]>,
+): Map<ComponentId, BallGrid> {
+  const grids = new Map<ComponentId, BallGrid>()
   for (const [componentId, pads] of padsByComponentId) {
     const single = pads.filter((pad) => pad.layers.length === 1)
     const xs = [
@@ -38,25 +57,16 @@ export function findBallGrids(
       ys.length < MIN_LINES_WITH_AN_INNER_BALL
     )
       continue
-    const smallestGap = (values: number[]) =>
-      Math.min(
-        ...values
-          .slice(1)
-          .map((value, i) => value - values[i]!)
-          .filter((gap) => gap > SAME_LINE_TOLERANCE_MM),
-      )
-    const pitch = smallestGap(xs)
-    const pitchY = smallestGap(ys)
+    const pitch = getSmallestGap(xs)
+    const pitchY = getSmallestGap(ys)
     if (Math.abs(pitch - pitchY) > 1e-3) continue
     const x0 = xs[0]!
     const y0 = ys[0]!
-    const isOnLattice = (value: number, origin: number) =>
-      Math.abs(
-        (value - origin) / pitch - Math.round((value - origin) / pitch),
-      ) < LATTICE_TOLERANCE
     if (
       !single.every(
-        (pad) => isOnLattice(pad.center.x, x0) && isOnLattice(pad.center.y, y0),
+        (pad) =>
+          isOnLattice(pad.center.x - x0, pitch) &&
+          isOnLattice(pad.center.y - y0, pitch),
       )
     )
       continue

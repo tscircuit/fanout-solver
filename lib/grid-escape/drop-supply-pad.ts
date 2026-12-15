@@ -1,19 +1,19 @@
+import { findWayOut } from "./find-way-out"
+import { getWaitingPadKey } from "./get-waiting-pad-key"
+import { getWaitingPads } from "./get-waiting-pads"
 import type {
   GridEscapePad,
   GridEscapePassContext,
   GridEscapeRoutePoint,
   GridEscapeTrace,
+  NetMemberId,
   PadDrop,
   SupplyDropJob,
 } from "./grid-escape-types"
-import { PAD_DROP_REACH_MM, searchPadDrop } from "./search-pad-drop"
-import {
-  findWayOut,
-  getWaitingPadKey,
-  getWaitingPads,
-  isWayOutOpen,
-  layDropCopper,
-} from "./waiting-pad-ways-out"
+import { isWayOutOpen } from "./is-way-out-open"
+import { layDropCopper } from "./lay-drop-copper"
+import { PAD_DROP_REACH_MM } from "./pad-drop-reach-mm"
+import { searchPadDrop } from "./search-pad-drop"
 
 /**
  * Drops a supply pad to a through via on its plane: the nearest spot where a
@@ -34,13 +34,13 @@ export function dropSupplyPad(
   const point = ball.point
   const layer = point.layer
   const own = new Set([...supply.own, ...(ball.pad.connectedTo ?? [])])
-  let drop = searchPadDrop(ctx, point, ball.pad, own)
+  let drop = searchPadDrop(ctx, { point, pad: ball.pad, own })
   if (!drop) return false
   const ids = [
     job.connection.name,
     point.pcb_port_id,
     job.connection.source_trace_id,
-  ].filter((id): id is string => Boolean(id))
+  ].filter((id): id is NetMemberId => Boolean(id))
 
   while (true) {
     const xs = drop.pts.map((q) => q.x)
@@ -62,11 +62,11 @@ export function dropSupplyPad(
         ctx.wayOutByPad.set(pad, findWayOut(ctx, pad))
     // Lay the drop on trial and see whose last way out it closes.
     const mark = copper.items.length
-    layDropCopper(ctx, drop, layer, ids, false)
+    layDropCopper(ctx, { drop, layer, ids, held: false })
     const walled: GridEscapePad[] = []
     for (const pad of nearPads) {
       const way = ctx.wayOutByPad.get(pad)
-      if (!way || isWayOutOpen(ctx, pad, way)) continue
+      if (!way || isWayOutOpen(ctx, { pad, way })) continue
       const other = findWayOut(ctx, pad)
       if (other) ctx.wayOutByPad.set(pad, other)
       else walled.push(pad)
@@ -76,12 +76,18 @@ export function dropSupplyPad(
     // Hold the ways out of the walled pads and search again around them.
     for (const pad of walled) {
       const before: PadDrop = ctx.wayOutByPad.get(pad)!
-      const way = isWayOutOpen(ctx, pad, before) ? before : findWayOut(ctx, pad)
+      let way: PadDrop | null = before
+      if (!isWayOutOpen(ctx, { pad, way: before })) way = findWayOut(ctx, pad)
       ctx.wayOutByPad.set(pad, way)
       if (way)
-        layDropCopper(ctx, way, pad.layers[0]!, pad.connectedTo ?? [], true)
+        layDropCopper(ctx, {
+          drop: way,
+          layer: pad.layers[0]!,
+          ids: pad.connectedTo ?? [],
+          held: true,
+        })
     }
-    const again = searchPadDrop(ctx, point, ball.pad, own)
+    const again = searchPadDrop(ctx, { point, pad: ball.pad, own })
     if (!again) {
       copper.removeFrom(mark)
       for (const pad of walled) {

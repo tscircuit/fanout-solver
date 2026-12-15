@@ -3,6 +3,8 @@ import type {
   EscapePadShape,
   GridEscapeConnection,
   GridEscapePad,
+  NetMemberId,
+  NetName,
 } from "./grid-escape-types"
 
 /**
@@ -11,8 +13,8 @@ import type {
  */
 export class PadNetIndex {
   private connMap = new ConnectivityMap({})
-  private padCountByNet = new Map<string, number>()
-  private netsWithConnection = new Set<string>()
+  private padCountByNet = new Map<NetName, number>()
+  private netsWithConnection = new Set<NetName>()
 
   constructor(params: {
     obstacles: readonly GridEscapePad[]
@@ -29,7 +31,7 @@ export class PadNetIndex {
             point.pcb_port_id,
             point.pointId,
           ]),
-        ].filter((id): id is string => Boolean(id)),
+        ].filter((id): id is NetMemberId => Boolean(id)),
       ),
     )
     for (const pad of pads) {
@@ -41,12 +43,12 @@ export class PadNetIndex {
   }
 
   /** The net an id of the request is on; undefined for an id it never names. */
-  getNet(id: string): string | undefined {
+  getNet(id: NetMemberId): NetName | undefined {
     return this.connMap.getNetConnectedToId(id)
   }
 
   /** The net of a pad; undefined for a pad that names no id. */
-  getPadNet(pad: EscapePadShape): string | undefined {
+  getPadNet(pad: EscapePadShape): NetName | undefined {
     const id = pad.connectedTo?.[0]
     if (id === undefined) return undefined
     return this.getNet(id)
@@ -62,7 +64,7 @@ export class PadNetIndex {
     )
   }
 
-  areOnOneNet(firstId: string, secondId: string): boolean {
+  areOnOneNet(firstId: NetMemberId, secondId: NetMemberId): boolean {
     return this.connMap.areIdsConnected(firstId, secondId)
   }
 }
