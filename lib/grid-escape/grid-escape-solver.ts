@@ -124,6 +124,12 @@ export class GridEscapeSolver extends BaseSolver {
     const step = this.activePass!.next()
     if (!step.done) return
     if (this.finishPass(step.value)) return
+    const unservedCount = this.bestResult!.unservedSupplyKeys.length
+    if (unservedCount > 0) {
+      this.error = `GridEscapeSolver: ${unservedCount} supply pad(s) have no room for a via and no via of their net to join`
+      this.failed = true
+      return
+    }
     this.stats = {
       passCount: this.passCount,
       escapeTraceCount: this.bestResult!.fanoutTraces.length,

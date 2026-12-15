@@ -24,6 +24,9 @@ export interface GridEscapePassResult {
   /** Keys of the supply pads among the unplanned jobs. */
   unplannedSupplyKeys: string[]
   walledSupplyKeys: string[]
+  /** Keys of the walled-in supply pads whose net has no via anywhere to be
+   * joined to: nothing downstream can serve them. */
+  unservedSupplyKeys: string[]
   closedWaitingPadKeys: string[]
   /** Ball grids whose negotiation ran out of rounds. */
   outOfRoundsComponentIds: string[]
@@ -247,7 +250,8 @@ export function* planGridEscapePass(
     if (ctx.doneConnectionNames.has(connection.name)) return []
     const join = supplyJoinConnections.get(connection.name)
     if (join) return [join]
-    // A supply pad is served by its via; one left without is reported.
+    // A supply pad is served by its via. One left without, and without a
+    // via of its net to join, fails the solve.
     if (
       ctx.planeLayerByConnection.has(connection.name) &&
       connection.pointsToConnect.length === 1
@@ -270,6 +274,11 @@ export function* planGridEscapePass(
       .filter((unplanned) => unplanned.kind === "plane")
       .map((unplanned) => unplanned.key),
     walledSupplyKeys: ctx.supplyJoins.map((supply) => supply.job.key),
+    unservedSupplyKeys: ctx.supplyJoins
+      .filter(
+        (supply) => !supplyJoinConnections.has(supply.job.connection.name),
+      )
+      .map((supply) => supply.job.key),
     closedWaitingPadKeys: [...ctx.closedWaitingPadKeys],
     outOfRoundsComponentIds: ctx.outOfRoundsComponentIds,
   }
