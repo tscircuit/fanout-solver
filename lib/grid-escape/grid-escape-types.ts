@@ -81,6 +81,9 @@ export interface EscapeCopper {
   kind: "rect" | "circle" | "seg"
   /** Kept free for a pad that waits for a later request; not real copper. */
   held?: boolean
+  /** A pad of a component, which a via may only sit on where the board
+   * allows via in pad. */
+  isComponentPad?: boolean
   /** Layers it is on; `null` for copper on every layer (a via, the edge). */
   layers: Set<string> | null
   /** Ids of its net: connection names, source traces, ports. */

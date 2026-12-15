@@ -137,6 +137,14 @@ export class SiteLattice {
           const o = copper.items[index]!
           const d = pointToCopperDistance(x, y, o)
           if (d < viaReach) viaList.push(index)
+          // Without via in pad a via land may not overlap a pad of any
+          // net, its own included.
+          if (
+            o.isComponentPad &&
+            ctx.input.allowViaInPad !== true &&
+            d < rules.viaRadius - TOLERANCE_MM
+          )
+            viaList.push(-1)
           // A second hole beside a via already there is too close for any
           // net; the via's own spot may be shared.
           if (isVia(o) && !o.held) {

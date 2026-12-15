@@ -85,6 +85,7 @@ function padCopper(
     : 0
   const shared = {
     kind: isCircle ? ("circle" as const) : ("rect" as const),
+    isComponentPad: Boolean(pad.componentId),
     layers: new Set(pad.layers),
     ids: pad.connectedTo ?? [],
     cx: pad.center.x,
