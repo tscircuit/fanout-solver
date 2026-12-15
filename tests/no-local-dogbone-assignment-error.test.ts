@@ -12,17 +12,44 @@ test("a component without a free via site throws NoLocalDogboneAssignmentError",
     minTraceWidth: 0.1,
     bounds: { minX: -3, maxX: 3, minY: -3, maxY: 3 },
     obstacles: [
-      ...Array.from({ length: 4 }, (_, i) => ({
-        type: "rect" as const,
+      {
+        type: "rect",
         componentId: "U1",
         layers: ["top"],
-        center: { x: (i % 2) * 0.8 - 0.4, y: Math.floor(i / 2) * 0.8 - 0.4 },
+        center: { x: -0.4, y: -0.4 },
         width: 0.4,
         height: 0.4,
-        connectedTo: i === 0 ? ["signal"] : [],
-      })),
+        connectedTo: ["signal"],
+      },
       {
-        type: "rect" as const,
+        type: "rect",
+        componentId: "U1",
+        layers: ["top"],
+        center: { x: 0.4, y: -0.4 },
+        width: 0.4,
+        height: 0.4,
+        connectedTo: [],
+      },
+      {
+        type: "rect",
+        componentId: "U1",
+        layers: ["top"],
+        center: { x: -0.4, y: 0.4 },
+        width: 0.4,
+        height: 0.4,
+        connectedTo: [],
+      },
+      {
+        type: "rect",
+        componentId: "U1",
+        layers: ["top"],
+        center: { x: 0.4, y: 0.4 },
+        width: 0.4,
+        height: 0.4,
+        connectedTo: [],
+      },
+      {
+        type: "rect",
         center: { x: 0, y: 0 },
         width: 5,
         height: 5,
@@ -40,20 +67,19 @@ test("a component without a free via site throws NoLocalDogboneAssignmentError",
       },
     ],
   }
-  let thrown: unknown
-  try {
-    routeLocalSignalDogbones(input, {
-      targetLayers: new Map([["signal", "inner1"]]),
-      viaDiameter: 0.3,
-      viaHoleDiameter: 0.15,
-      traceWidth: 0.1,
-      clearance: 0.1,
-    })
-  } catch (error) {
-    thrown = error
+  const options = {
+    targetLayers: new Map([["signal", "inner1"]]),
+    viaDiameter: 0.3,
+    viaHoleDiameter: 0.15,
+    traceWidth: 0.1,
+    clearance: 0.1,
   }
-  expect(thrown).toBeInstanceOf(NoLocalDogboneAssignmentError)
-  expect((thrown as Error).message).toBe(
-    "No collision-free local dogbone assignment",
+  expect(() => routeLocalSignalDogbones(input, options)).toThrow(
+    NoLocalDogboneAssignmentError,
+  )
+  expect(() =>
+    routeLocalSignalDogbones(input, options),
+  ).toThrowErrorMatchingInlineSnapshot(
+    `"No collision-free local dogbone assignment"`,
   )
 })
