@@ -11,8 +11,8 @@ import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 // A 6x6 ball grid at 0.5 mm pitch on the top layer. Its four centre balls go
 // to a row of pads beside the package: down a via between the balls, out on
 // the bottom layer and back up beside their pad. Two balls drop to a ground
-// plane on inner1, and one ball belongs to a net of a later request, so a via
-// site stays free for it.
+// plane on inner1, and one ball belongs to a net of a later request, whose
+// other pad is beside the row, so a via site stays free for it.
 test("escapes a fine-pitch ball grid through vias between its balls", async () => {
   const pitch = 0.5
   const ballDiameter = 0.23
@@ -69,7 +69,7 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
   const grounds: SimpleRouteConnection[] = groundBalls.map((key, index) => {
     const name = `ground-${index}`
     const ball = ballByKey.get(key)!
-    ball.connectedTo.push(name, "source_net_ground")
+    ball.connectedTo.push(name, "ground")
     return {
       name,
       pointsToConnect: [
@@ -77,7 +77,16 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
       ],
     }
   })
-  ballByKey.get("4,4")!.connectedTo.push("source_net_later")
+  ballByKey.get("4,4")!.connectedTo.push("later")
+  const laterPad: Obstacle = {
+    type: "rect",
+    center: { x: 3.5, y: 1.5 },
+    width: 0.4,
+    height: 0.3,
+    layers: ["top"],
+    componentId: "J1",
+    connectedTo: ["later"],
+  }
 
   const inputSrj: SimpleRouteJson = {
     layerCount: 4,
@@ -87,7 +96,7 @@ test("escapes a fine-pitch ball grid through vias between its balls", async () =
     minViaHoleDiameter: 0.15,
     minTraceToPadEdgeClearance: clearance,
     bounds: { minX: -3, maxX: 4.5, minY: -3, maxY: 3 },
-    obstacles: [...balls, ...headerPads],
+    obstacles: [...balls, ...headerPads, laterPad],
     connections: [...signals, ...grounds],
   }
   const solver = new GridEscapeSolver(inputSrj, {

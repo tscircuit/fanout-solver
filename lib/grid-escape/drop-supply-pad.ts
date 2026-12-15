@@ -15,15 +15,14 @@ import {
   layDropCopper,
 } from "./waiting-pad-ways-out"
 
-/** How often a drop is laid again around the ways out it closed. */
-const WAY_OUT_ROUNDS = 3
-
 /**
  * Drops a supply pad to a through via on its plane: the nearest spot where a
  * via fits, or a via its net already has. A pad that waits for a later
  * request keeps its own way out: a drop that closes the last one is laid
  * again around it, and stands as it was where no other fits (the pad is then
- * recorded in `ctx.closedWaitingPadKeys`). False when the pad has no drop.
+ * recorded in `ctx.closedWaitingPadKeys`). A held way out stays held, so
+ * the drop is laid again at most once per waiting pad. False when the pad
+ * has no drop.
  */
 export function dropSupplyPad(
   ctx: GridEscapePassContext,
@@ -43,7 +42,7 @@ export function dropSupplyPad(
     job.connection.source_trace_id,
   ].filter((id): id is string => Boolean(id))
 
-  for (let round = 0; ; round++) {
+  while (true) {
     const xs = drop.pts.map((q) => q.x)
     const ys = drop.pts.map((q) => q.y)
     const minX = Math.min(...xs) - PAD_DROP_REACH_MM
@@ -74,16 +73,6 @@ export function dropSupplyPad(
     }
     copper.removeFrom(mark)
     if (!walled.length) break
-    const giveUp = (pads: GridEscapePad[]) => {
-      for (const pad of pads) {
-        ctx.wayOutByPad.set(pad, null)
-        ctx.closedWaitingPadKeys.add(getWaitingPadKey(pad))
-      }
-    }
-    if (round === WAY_OUT_ROUNDS) {
-      giveUp(walled)
-      break
-    }
     // Hold the ways out of the walled pads and search again around them.
     for (const pad of walled) {
       const before: PadDrop = ctx.wayOutByPad.get(pad)!
@@ -95,7 +84,10 @@ export function dropSupplyPad(
     const again = searchPadDrop(ctx, point, ball.pad, own)
     if (!again) {
       copper.removeFrom(mark)
-      giveUp(walled)
+      for (const pad of walled) {
+        ctx.wayOutByPad.set(pad, null)
+        ctx.closedWaitingPadKeys.add(getWaitingPadKey(pad))
+      }
       break
     }
     drop = again

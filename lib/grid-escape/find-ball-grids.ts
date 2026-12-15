@@ -1,14 +1,8 @@
 import type { BallGrid, GridEscapePad } from "./grid-escape-types"
 
-/** Fewest single-layer pads of a package for it to count as a ball grid. */
-export const MIN_BALL_GRID_PAD_COUNT = 16
-
-/** Fewest distinct pad rows and columns of a ball grid. */
-export const MIN_BALL_GRID_LINES = 4
-
-/** Widest pitch, in mm, of a grid that is planned on a site lattice. A wider
- * grid has room for a via beside each ball and is served pad by pad. */
-const MAX_PLANNED_PITCH_MM = 0.65
+/** Fewest rows and columns of a grid that has a ball off its rim. With
+ * fewer, every ball leaves on its own layer and nothing needs a plan. */
+const MIN_LINES_WITH_AN_INNER_BALL = 3
 
 /** Pad centres closer than this, in mm, share a row or column. */
 const SAME_LINE_TOLERANCE_MM = 0.05
@@ -19,8 +13,9 @@ const LATTICE_TOLERANCE = 1e-3
 const PAD_COORDINATE_DECIMALS = 4
 
 /**
- * The fine-pitch packages of a request: every single-layer pad on one square
- * lattice. Keyed by component id, in the order the packages first appear.
+ * The ball-grid packages of a request: every single-layer pad on one square
+ * lattice, at any pitch, with a ball off the rim. Keyed by component id, in
+ * the order the packages first appear.
  */
 export function findBallGrids(
   padsByComponentId: ReadonlyMap<string, GridEscapePad[]>,
@@ -28,7 +23,6 @@ export function findBallGrids(
   const grids = new Map<string, BallGrid>()
   for (const [componentId, pads] of padsByComponentId) {
     const single = pads.filter((pad) => pad.layers.length === 1)
-    if (single.length < MIN_BALL_GRID_PAD_COUNT) continue
     const xs = [
       ...new Set(
         single.map((pad) => +pad.center.x.toFixed(PAD_COORDINATE_DECIMALS)),
@@ -39,7 +33,10 @@ export function findBallGrids(
         single.map((pad) => +pad.center.y.toFixed(PAD_COORDINATE_DECIMALS)),
       ),
     ].sort((a, b) => a - b)
-    if (xs.length < MIN_BALL_GRID_LINES || ys.length < MIN_BALL_GRID_LINES)
+    if (
+      xs.length < MIN_LINES_WITH_AN_INNER_BALL ||
+      ys.length < MIN_LINES_WITH_AN_INNER_BALL
+    )
       continue
     const smallestGap = (values: number[]) =>
       Math.min(
@@ -50,8 +47,7 @@ export function findBallGrids(
       )
     const pitch = smallestGap(xs)
     const pitchY = smallestGap(ys)
-    if (Math.abs(pitch - pitchY) > 1e-3 || pitch > MAX_PLANNED_PITCH_MM)
-      continue
+    if (Math.abs(pitch - pitchY) > 1e-3) continue
     const x0 = xs[0]!
     const y0 = ys[0]!
     const isOnLattice = (value: number, origin: number) =>

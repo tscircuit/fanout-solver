@@ -14,9 +14,6 @@ import {
   planGridEscapePass,
 } from "./plan-grid-escape-pass"
 
-/** Most passes over one request. */
-const MAX_PASSES = 4
-
 const DEFAULT_ESCAPE_LAYERS = ["top", "bottom"]
 
 /** What a pass left unserved. */
@@ -29,7 +26,7 @@ function countOpen(result: GridEscapePassResult): number {
 }
 
 /**
- * Escapes fine-pitch ball grids through vias.
+ * Escapes ball grids through vias.
  *
  * Every ball of a ball-grid part gets a short stub on its own layer to one of
  * the four via sites diagonal to it. A supply ball ends in a via to its plane
@@ -95,7 +92,8 @@ export class GridEscapeSolver extends BaseSolver {
   }
 
   /** Keeps the better pass and says whether another one is worth running:
-   * something is left that has not yet been put first. */
+   * something is left that has not yet been put first. Every further pass
+   * puts at least one more pad first, so the passes end by themselves. */
   private finishPass(result: GridEscapePassResult): boolean {
     this.activePass = null
     this.activeContext = null
@@ -107,12 +105,11 @@ export class GridEscapeSolver extends BaseSolver {
       if (countOpen(result) < countOpen(this.bestResult))
         this.bestResult = result
     }
-    if (!countOpen(this.bestResult) || this.passCount >= MAX_PASSES)
-      return false
+    if (!countOpen(this.bestResult)) return false
     const supplyLeft = [
-      ...result.unplannedKeys,
+      ...result.unplannedSupplyKeys,
       ...result.walledSupplyKeys,
-    ].filter((key) => key.includes("#plane") && !this.preDrop.has(key))
+    ].filter((key) => !this.preDrop.has(key))
     const waitingLeft = result.closedWaitingPadKeys.filter(
       (key) => !this.keepOpen.has(key),
     )

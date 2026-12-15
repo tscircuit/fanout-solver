@@ -15,8 +15,8 @@ const COLLINEAR_TOLERANCE = 1e-9
 
 /** The id of the point where a signal leaves the lattice for the downstream
  * router. */
-function getExitPointId(jobKey: string): string {
-  return `escape-exit:${jobKey}`
+function getExitPointId(jobKey: string, traceIndex: number): string {
+  return `escape-exit:${jobKey}:${traceIndex}`
 }
 
 /** A planned path as a route: the stub from its ball, the sites it visits
@@ -135,7 +135,11 @@ export function emitLatticePlanTraces(
           net: job.net,
           own: job.own,
         })
-      ctx.unplannedKeys.push(job.key)
+      ctx.unplannedJobs.push({
+        key: job.key,
+        kind: job.kind,
+        isPartlyPlanned: false,
+      })
       continue
     }
     const branchKeys = new Set(
@@ -148,12 +152,14 @@ export function emitLatticePlanTraces(
         }),
     )
     let exit: GridEscapePoint | undefined
+    const firstTraceIndex = ctx.traceCountByJobKey.get(job.key) ?? 0
+    ctx.traceCountByJobKey.set(job.key, firstTraceIndex + plan.paths.length)
     plan.paths.forEach((path, index) => {
       const route = buildPathRoute(ctx, lattice, job, path, branchKeys)
-      const exitId = getExitPointId(job.key)
+      const exitId = getExitPointId(job.key, firstTraceIndex + index)
       ctx.fanoutTraces.push({
         type: "pcb_trace",
-        pcb_trace_id: `escape:${job.key}:${index}`,
+        pcb_trace_id: `escape:${job.key}:${firstTraceIndex + index}`,
         connection_name: connection.name,
         source_trace_id: connection.source_trace_id,
         connectsTo: [
@@ -174,7 +180,12 @@ export function emitLatticePlanTraces(
     }
     // What is left of the signal for a join or the downstream router.
     const stillOpen = plan.unreached.filter((q) => !q.exitFrom)
-    if (stillOpen.length) ctx.unplannedKeys.push(`${job.key} (partly)`)
+    if (stillOpen.length)
+      ctx.unplannedJobs.push({
+        key: job.key,
+        kind: job.kind,
+        isPartlyPlanned: true,
+      })
     const farPoints = plan.unreached
       .filter((q) => q.exitFrom)
       .map(({ exitFrom, ...point }) => point)

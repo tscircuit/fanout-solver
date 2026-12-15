@@ -1,6 +1,5 @@
 import {
   findPadAt,
-  hasSourceNet,
   isPadUnderInputCopper,
 } from "./create-grid-escape-pass-context"
 import type {
@@ -16,17 +15,6 @@ import type {
 /** A supply pad off the escape layers still counts as beside the field
  * within this margin of it, in mm. */
 const FIELD_MARGIN_MM = 1.5
-
-/** The net of a pad: the first of its source ids in sort order. */
-function getPadNet(pad: EscapePadShape, fallback: string): string {
-  return (
-    [...(pad.connectedTo ?? [])]
-      .filter(
-        (id) => id.startsWith("source_trace") || id.startsWith("source_net"),
-      )
-      .sort()[0] ?? fallback
-  )
-}
 
 /** A point with no pad under it, as a pad of no size. */
 function barePad(
@@ -44,7 +32,9 @@ function barePad(
 
 /**
  * The jobs one ball grid's lattice plans. From the request: a signal job per
- * connection with a ball on the grid, and a plane job per supply ball. The
+ * connection with a ball on the grid, and a plane job per supply ball. A
+ * signal with a ball on the main grid is planned there alone; one that an
+ * earlier grid planned goes on from the points that plan left. The
  * main grid, whose lattice spans the board, also takes the connections with
  * no ball on any planned grid: supply pads on an escape layer or beside the
  * field, and signals from their pads on the escape layers. Besides those,
@@ -73,17 +63,30 @@ export function collectBallGridJobs(
     offGrid: true,
   })
 
+  const isOnMainGrid = (point: GridEscapePoint) =>
+    findPadAt(ctx, point)?.componentId === ctx.mainGridId
+
   const jobs: EscapeJob[] = []
+  // Balls of this grid whose signal the main grid plans.
+  const mainGridSignalPads = new Set<EscapePadShape>()
   for (const connection of ctx.connections) {
+    if (ctx.doneConnectionNames.has(connection.name)) continue
+    const points =
+      ctx.leftoverPoints.get(connection.name) ?? connection.pointsToConnect
     const balls: EscapeBall[] = []
     const others: GridEscapePoint[] = []
-    for (const point of connection.pointsToConnect) {
+    for (const point of points) {
       const found = findPadAt(ctx, point)
       if (found && found.componentId === componentId)
         balls.push({ point, pad: found.pad })
       else others.push(point)
     }
     const plane = ctx.planeLayerByConnection.get(connection.name) ?? null
+    // The main grid's lattice spans the board and reaches these balls.
+    if (!isMainGrid && !plane && balls.length && others.some(isOnMainGrid)) {
+      for (const ball of balls) mainGridSignalPads.add(ball.pad)
+      continue
+    }
     if (
       !balls.length &&
       plane &&
@@ -97,12 +100,7 @@ export function collectBallGridJobs(
       balls.push(offGridBall(others[0]!, connection.name))
       others.length = 0
     }
-    if (
-      !balls.length &&
-      !plane &&
-      isMainGrid &&
-      connection.pointsToConnect.length >= 2
-    )
+    if (!balls.length && !plane && isMainGrid && points.length >= 2)
       for (let k = others.length - 1; k >= 0; k--) {
         const q = others[k]!
         if (!ctx.escapeLayers.includes(q.layer) || isOnPlannedGrid(q)) continue
@@ -110,6 +108,8 @@ export function collectBallGridJobs(
         others.splice(k, 1)
       }
     if (!balls.length) continue
+    // A pad that names no id is on the net of its connection.
+    const connectionNet = ctx.padNets.getNet(connection.name)!
     const own = new Set(
       [
         connection.name,
@@ -117,7 +117,7 @@ export function collectBallGridJobs(
         ...balls.flatMap((ball) => ball.pad.connectedTo ?? []),
       ].filter((id): id is string => Boolean(id)),
     )
-    for (const q of others)
+    for (const q of connection.pointsToConnect)
       for (const id of findPadAt(ctx, q)?.pad.connectedTo ?? []) own.add(id)
     if (plane)
       balls.forEach((ball, index) => {
@@ -129,7 +129,7 @@ export function collectBallGridJobs(
           others: [],
           plane,
           own,
-          net: getPadNet(ball.pad, connection.name),
+          net: ctx.padNets.getPadNet(ball.pad) ?? connectionNet,
         })
       })
     else if (balls.length + others.length >= 2)
@@ -141,19 +141,21 @@ export function collectBallGridJobs(
         others,
         plane: null,
         own,
-        net: getPadNet(balls[0]!.pad, connection.name),
+        net: ctx.padNets.getPadNet(balls[0]!.pad) ?? connectionNet,
       })
   }
-  if (!jobs.length) return jobs
+  if (!jobs.length && !mainGridSignalPads.size) return jobs
   for (const job of jobs)
     if (job.connection) ctx.jobConnectionNames.add(job.connection.name)
 
-  const requestPads = new Set(
-    jobs.flatMap((job) => job.balls.map((ball) => ball.pad)),
-  )
+  const requestPads = new Set([
+    ...jobs.flatMap((job) => job.balls.map((ball) => ball.pad)),
+    ...mainGridSignalPads,
+  ])
   for (const pad of grid.pads) {
     if (requestPads.has(pad)) continue
-    if (!hasSourceNet(pad) || isPadUnderInputCopper(ctx, pad)) continue
+    if (!ctx.padNets.hasNetToJoin(pad) || isPadUnderInputCopper(ctx, pad))
+      continue
     const id = pad.connectedTo[0]
     jobs.push({
       key: `reserve:${id}`,
@@ -168,7 +170,7 @@ export function collectBallGridJobs(
       others: [],
       plane: "reserve",
       own: new Set(pad.connectedTo),
-      net: getPadNet(pad, `reserve:${id}`),
+      net: ctx.padNets.getPadNet(pad)!,
     })
   }
   if (isMainGrid) {
@@ -188,7 +190,7 @@ export function collectBallGridJobs(
         pad.isFanoutSourceKeepout
       )
         continue
-      if (!hasSourceNet(pad)) continue
+      if (!ctx.padNets.hasNetToJoin(pad)) continue
       if (
         requestPoints.has(
           `${pad.center.x.toFixed(4)},${pad.center.y.toFixed(4)}`,
@@ -211,7 +213,7 @@ export function collectBallGridJobs(
         others: [],
         plane: null,
         own: new Set(pad.connectedTo),
-        net: getPadNet(pad, `door:${id}`),
+        net: ctx.padNets.getPadNet(pad)!,
       })
     }
   }

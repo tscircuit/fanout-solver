@@ -67,10 +67,10 @@ export interface GridEscapeSolverOutput {
    * every trace, the escape traces included. */
   simpleRouteJson: GridEscapeInput
   fanoutTraces: GridEscapeTrace[]
-  /** Connections, or `name#planeN` supply pads, the site lattice found no
-   * path for. */
+  /** Keys of the jobs the site lattice found no path for, or only part of
+   * one. */
   unplannedKeys: string[]
-  /** `name#plane0` supply pads left without a via of their own. */
+  /** Keys of the supply pads left without a via of their own. */
   walledSupplyKeys: string[]
   /** Pads waiting for a later request whose last way out this escape took. */
   closedWaitingPadKeys: string[]
@@ -156,6 +156,13 @@ export interface EscapeJob {
   net: string
 }
 
+/** A job the site lattice found no path for, or only part of one. */
+export interface UnplannedJob {
+  key: string
+  kind: EscapeJob["kind"]
+  isPartlyPlanned: boolean
+}
+
 /** A supply pad on its way to a via of its plane. */
 export interface SupplyDropJob {
   job: EscapeJob & { connection: GridEscapeConnection }
@@ -179,11 +186,12 @@ export interface GridEscapePassContext {
   layers: string[]
   escapeLayers: string[]
   planeLayerByConnection: ReadonlyMap<string, string>
-  /** Supply pads (`name#plane0`) that take their via before anything else. */
+  /** Keys of the supply pads that take their via before anything else. */
   preDrop: ReadonlySet<string>
   /** Waiting pads whose first way out is held before anything is laid. */
   keepOpen: ReadonlySet<string>
   copper: import("./escape-copper-index").EscapeCopperIndex
+  padNets: import("./pad-net-index").PadNetIndex
   padsByComponentId: Map<string, GridEscapePad[]>
   grids: Map<string, BallGrid>
   /** The grid with the most pads; its lattice spans the whole board. */
@@ -191,9 +199,12 @@ export interface GridEscapePassContext {
   outline: Point2D[] | undefined
 
   fanoutTraces: GridEscapeTrace[]
+  /** How many traces each job key has, so that a signal two grids plan in
+   * turn numbers its traces on. */
+  traceCountByJobKey: Map<string, number>
   /** Supply pad keys that got their via. */
   handledKeys: Set<string>
-  unplannedKeys: string[]
+  unplannedJobs: UnplannedJob[]
   doneConnectionNames: Set<string>
   /** Connections some job already covers. */
   jobConnectionNames: Set<string>

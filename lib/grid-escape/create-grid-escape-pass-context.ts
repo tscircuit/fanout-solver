@@ -11,6 +11,7 @@ import type {
   GridEscapePoint,
   GridEscapeTrace,
 } from "./grid-escape-types"
+import { PadNetIndex } from "./pad-net-index"
 
 /** Rules, in mm, for a request that sets none. */
 const DEFAULT_TRACE_WIDTH_MM = 0.1
@@ -166,6 +167,10 @@ export function createGridEscapePassContext(params: {
     preDrop: params.preDrop,
     keepOpen: params.keepOpen,
     copper,
+    padNets: new PadNetIndex({
+      obstacles: inputPads,
+      connections: input.connections as GridEscapeConnection[],
+    }),
     padsByComponentId,
     grids,
     mainGridId: [...grids.entries()].sort(
@@ -173,8 +178,9 @@ export function createGridEscapePassContext(params: {
     )[0]?.[0],
     outline,
     fanoutTraces: [],
+    traceCountByJobKey: new Map(),
     handledKeys: new Set(),
-    unplannedKeys: [],
+    unplannedJobs: [],
     doneConnectionNames: new Set(),
     jobConnectionNames: new Set(),
     supplyJoins: [],
@@ -237,12 +243,5 @@ export function isPadUnderInputCopper(
         Math.abs(point.x - pad.center.x) <= pad.width / 2 + 1e-6 &&
         Math.abs(point.y - pad.center.y) <= pad.height / 2 + 1e-6,
     ),
-  )
-}
-
-/** Whether the pad belongs to a net a request names. */
-export function hasSourceNet(pad: GridEscapePad): boolean {
-  return (pad.connectedTo ?? []).some(
-    (id) => id.startsWith("source_trace") || id.startsWith("source_net"),
   )
 }

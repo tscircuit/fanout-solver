@@ -1,7 +1,4 @@
-import {
-  hasSourceNet,
-  isPadUnderInputCopper,
-} from "./create-grid-escape-pass-context"
+import { isPadUnderInputCopper } from "./create-grid-escape-pass-context"
 import {
   isOnLayer,
   isVia,
@@ -45,7 +42,7 @@ export function getWaitingPads(ctx: GridEscapePassContext): GridEscapePad[] {
       pad.isFanoutSourceKeepout
     )
       return false
-    if (!hasSourceNet(pad)) return false
+    if (!ctx.padNets.hasNetToJoin(pad)) return false
     if (
       requestPoints.has(
         `${pad.center.x.toFixed(4)},${pad.center.y.toFixed(4)},${pad.layers[0]}`,

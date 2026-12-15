@@ -2,7 +2,6 @@ import { collectBallGridJobs } from "./collect-ball-grid-jobs"
 import { findPadAt } from "./create-grid-escape-pass-context"
 import { dropSupplyPad } from "./drop-supply-pad"
 import { emitLatticePlanTraces } from "./emit-lattice-plan-traces"
-import { MIN_BALL_GRID_LINES, MIN_BALL_GRID_PAD_COUNT } from "./find-ball-grids"
 import type {
   BallGrid,
   EscapePadShape,
@@ -22,6 +21,8 @@ export interface GridEscapePassResult {
   /** Connections the downstream router still has to route. */
   connections: GridEscapeConnection[]
   unplannedKeys: string[]
+  /** Keys of the supply pads among the unplanned jobs. */
+  unplannedSupplyKeys: string[]
   walledSupplyKeys: string[]
   closedWaitingPadKeys: string[]
 }
@@ -59,49 +60,20 @@ function createSupplyDropJob(
   }
 }
 
-/** Ball-grid packages too coarse for a planned lattice: rows and columns of
- * pads that fill most of their rectangle. */
-function findCoarseBallGridIds(ctx: GridEscapePassContext): Set<string> {
-  const ids = new Set<string>()
-  for (const [componentId, pads] of ctx.padsByComponentId) {
-    if (ctx.grids.has(componentId)) continue
-    const single = pads.filter((pad) => pad.layers.length === 1)
-    if (single.length < MIN_BALL_GRID_PAD_COUNT) continue
-    const xs = new Set(single.map((pad) => pad.center.x.toFixed(3)))
-    const ys = new Set(single.map((pad) => pad.center.y.toFixed(3)))
-    if (
-      xs.size >= MIN_BALL_GRID_LINES &&
-      ys.size >= MIN_BALL_GRID_LINES &&
-      xs.size * ys.size <= single.length * 2
-    )
-      ids.add(componentId)
-  }
-  return ids
-}
-
 /**
- * Supply balls of coarse ball-grid packages take their via before the
- * signals are planned around them. So does a supply pad of any other part
- * that an earlier pass left walled in; those go first of all.
+ * A supply pad outside the ball grids that an earlier pass left walled in
+ * takes its via before anything is planned around it.
  */
 function dropSupplyPadsFirst(ctx: GridEscapePassContext): void {
-  const coarseGridIds = findCoarseBallGridIds(ctx)
-  const isLeftBefore = (connection: GridEscapeConnection) =>
-    ctx.preDrop.has(getSupplyKey(connection.name))
-  const leftFirst = [...ctx.connections].sort(
-    (a, b) => Number(isLeftBefore(b)) - Number(isLeftBefore(a)),
-  )
-  for (const connection of leftFirst) {
+  for (const connection of ctx.connections) {
     if (
+      !ctx.preDrop.has(getSupplyKey(connection.name)) ||
       !ctx.planeLayerByConnection.get(connection.name) ||
       connection.pointsToConnect.length !== 1
     )
       continue
     const found = findPadAt(ctx, connection.pointsToConnect[0]!)
-    if (!found) continue
-    const wasWalledBefore =
-      !ctx.grids.has(found.componentId) && isLeftBefore(connection)
-    if (!coarseGridIds.has(found.componentId) && !wasWalledBefore) continue
+    if (!found || ctx.grids.has(found.componentId)) continue
     const supply = createSupplyDropJob(ctx, connection, found.pad)
     ctx.jobConnectionNames.add(connection.name)
     if (!dropSupplyPad(ctx, supply)) ctx.supplyJoins.push(supply)
@@ -155,8 +127,11 @@ function* planBallGrid(
     if (stillOpen.length) continue
     ctx.leftoverPoints.delete(connection.name)
     ctx.doneConnectionNames.add(connection.name)
-    const at = ctx.unplannedKeys.indexOf(`${pending.job.key} (partly)`)
-    if (at >= 0) ctx.unplannedKeys.splice(at, 1)
+    const at = ctx.unplannedJobs.findIndex(
+      (unplanned) =>
+        unplanned.isPartlyPlanned && unplanned.key === pending.job.key,
+    )
+    if (at >= 0) ctx.unplannedJobs.splice(at, 1)
   }
 }
 
@@ -180,26 +155,16 @@ function getSupplyJoinConnections(
             ].filter((id): id is string => Boolean(id)),
           ),
         })
-  const planeNetByConnection = new Map<string, string>()
-  for (const connection of ctx.connections) {
-    if (!ctx.planeLayerByConnection.has(connection.name)) continue
-    const pad = findPadAt(ctx, connection.pointsToConnect[0]!)?.pad
-    const net = (pad?.connectedTo ?? []).find((id) =>
-      id.startsWith("source_net"),
-    )
-    if (net) planeNetByConnection.set(connection.name, net)
-  }
   const joins = new Map<string, GridEscapeConnection>()
   for (const supply of ctx.supplyJoins) {
     const { connection } = supply.job
     const point: GridEscapePoint = supply.job.balls[0]!.point
-    const net = planeNetByConnection.get(connection.name)
     let nearest: { x: number; y: number } | null = null
     let nearestDistance = Infinity
     for (const via of netVias) {
-      const isSameNet = net
-        ? [...via.ids].some((id) => planeNetByConnection.get(id) === net)
-        : [...via.ids].some((id) => supply.own.has(id))
+      const isSameNet = [...via.ids].some((id) =>
+        ctx.padNets.areOnOneNet(id, connection.name),
+      )
       if (!isSameNet) continue
       const distance = Math.hypot(via.x - point.x, via.y - point.y)
       if (distance < nearestDistance) {
@@ -226,7 +191,7 @@ function getSupplyJoinConnections(
 
 /**
  * One pass over the request: hold the ways out it was told to keep, drop the
- * supply pads that go first, plan each fine-pitch ball grid on its lattice
+ * supply pads that go first, plan each ball grid on its lattice
  * (smaller grids first with a local lattice, the main grid last over the
  * whole board), then drop the supply pads no lattice served. Yields between
  * those steps and after each negotiation round.
@@ -290,10 +255,16 @@ export function* planGridEscapePass(
       ? [{ ...connection, pointsToConnect: points }]
       : []
   })
+  const unplannedJobs = ctx.unplannedJobs.filter(
+    (unplanned) => !ctx.handledKeys.has(unplanned.key),
+  )
   return {
     fanoutTraces: ctx.fanoutTraces,
     connections,
-    unplannedKeys: ctx.unplannedKeys.filter((key) => !ctx.handledKeys.has(key)),
+    unplannedKeys: unplannedJobs.map((unplanned) => unplanned.key),
+    unplannedSupplyKeys: unplannedJobs
+      .filter((unplanned) => unplanned.kind === "plane")
+      .map((unplanned) => unplanned.key),
     walledSupplyKeys: ctx.supplyJoins.map((supply) => supply.job.key),
     closedWaitingPadKeys: [...ctx.closedWaitingPadKeys],
   }
