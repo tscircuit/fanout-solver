@@ -61,31 +61,27 @@ function createElectricalNetIdentity(
     }
   }
 
-  for (const trace of srj.traces ?? []) {
-    const traceTokens = [
-      trace.connection_name,
-      trace.pcb_trace_id,
-      ...(trace.connectsTo ?? []),
-    ]
-    const knownNetKeys = getKnownNetKeys(tokenNetKeys, traceTokens)
-    if (knownNetKeys.size !== 1) continue
-    const netKey = [...knownNetKeys][0]!
-    connectionNetKeys.set(trace.connection_name, netKey)
-    for (const token of traceTokens) {
-      addTokenNet(tokenNetKeys, token, netKey)
-    }
-  }
+  const connectedTokenGroups = [
+    ...srj.obstacles.map((obstacle) => obstacle.connectedTo),
+    ...(srj.traces ?? []).map((trace) =>
+      [
+        trace.connection_name,
+        trace.pcb_trace_id,
+        ...(trace.connectsTo ?? []),
+      ].filter((token): token is string => Boolean(token)),
+    ),
+  ]
 
-  // Obstacle metadata often contains both a connection id and a lower-level
-  // connectivity id. Propagate the known net across that metadata so another
-  // pad that only names the connectivity id is still recognized as same-net.
-  for (let pass = 0; pass < 2; pass++) {
+  // Obstacle and trace metadata often contain both a connection id and a
+  // lower-level connectivity id. Propagate known nets across all connected
+  // groups so indirect same-net pads and supplied traces stay linked.
+  for (let pass = 0; pass < 3; pass++) {
     let changed = false
-    for (const obstacle of srj.obstacles) {
-      const netKeys = getKnownNetKeys(tokenNetKeys, obstacle.connectedTo)
-      if (netKeys.size !== 1) continue
-      const netKey = [...netKeys][0]!
-      for (const token of obstacle.connectedTo) {
+    for (const tokens of connectedTokenGroups) {
+      const netKeys = getKnownNetKeys(tokenNetKeys, tokens)
+      const [netKey] = netKeys
+      if (netKeys.size !== 1 || !netKey) continue
+      for (const token of tokens) {
         changed = addTokenNet(tokenNetKeys, token, netKey) || changed
       }
     }
@@ -111,10 +107,7 @@ function createElectricalNetIdentity(
     if (!firstNetKey) continue
     for (const otherNetKey of otherNetKeys) union(firstNetKey, otherNetKey)
   }
-  for (const connectedTokens of [
-    ...srj.obstacles.map((obstacle) => obstacle.connectedTo),
-    ...(srj.traces ?? []).map((trace) => trace.connectsTo ?? []),
-  ]) {
+  for (const connectedTokens of connectedTokenGroups) {
     const [firstNetKey, ...otherNetKeys] = [
       ...getKnownNetKeys(tokenNetKeys, connectedTokens),
     ]
@@ -130,6 +123,21 @@ function createElectricalNetIdentity(
   for (const [token, netKeys] of tokenNetKeys) {
     const first = netKeys.values().next().value
     if (first !== undefined) resolvedTokenNetKeys.set(token, findRoot(first))
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    for (const tokens of connectedTokenGroups) {
+      let root: string | undefined
+      for (const token of tokens) {
+        root = resolvedTokenNetKeys.get(token)
+        if (root !== undefined) break
+      }
+      if (root === undefined) continue
+      for (const token of tokens) resolvedTokenNetKeys.set(token, root)
+    }
+  }
+  for (const trace of srj.traces ?? []) {
+    const root = resolvedTokenNetKeys.get(trace.connection_name)
+    if (root !== undefined) connectionNetKeys.set(trace.connection_name, root)
   }
 
   return { connectionNetKeys, tokenNetKeys: resolvedTokenNetKeys }
