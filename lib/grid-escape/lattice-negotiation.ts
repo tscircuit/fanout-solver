@@ -4,11 +4,7 @@ import type {
   GridEscapePassContext,
   GridEscapePoint,
 } from "./grid-escape-types"
-import {
-  OFF_GRID_STUB_REACH_MM,
-  SITE_MOVES,
-  type SiteLattice,
-} from "./site-lattice"
+import { SITE_MOVES, type SiteLattice } from "./site-lattice"
 
 /** Most rounds of rip-up and reroute before the plan is made legal by
  * leaving jobs out. */
@@ -439,7 +435,7 @@ export class LatticeNegotiation {
           if (ctx.layers[k] !== q.layer) continue
           const distance = Math.hypot(site.x - q.x, site.y - q.y)
           if (
-            distance < OFF_GRID_STUB_REACH_MM &&
+            distance < lattice.offGridStubReach &&
             (best === null || distance < best.distance) &&
             lattice.isSegmentClear(site, q, q.layer, ownMask)
           )
@@ -472,7 +468,8 @@ export class LatticeNegotiation {
         for (const q of inside)
           nearest = Math.min(nearest, Math.hypot(site.x - q.x, site.y - q.y))
         return (
-          Math.max(0, nearest - OFF_GRID_STUB_REACH_MM) * HEURISTIC_COST_PER_MM
+          Math.max(0, nearest - lattice.offGridStubReach) *
+          HEURISTIC_COST_PER_MM
         )
       }
       const steps = this.search({

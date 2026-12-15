@@ -1,5 +1,5 @@
 import type { Point2D } from "../types"
-import { isInsideOutline } from "./create-grid-escape-pass-context"
+import { isOnBoard } from "./create-grid-escape-pass-context"
 import {
   isOnLayer,
   isVia,
@@ -29,11 +29,12 @@ export const SITE_MOVES = [
 const LOCAL_LATTICE_RINGS = 3
 
 /** Farthest a pad of another part may be from a site it starts or ends on,
- * in mm. */
-export const OFF_GRID_STUB_REACH_MM = 0.75
+ * in pitches: past the nearest site, which may be taken or off the board, to
+ * the sites around it. */
+const OFF_GRID_STUB_REACH_PITCHES = 1.5
 
-/** How many sites each way an off-grid pad looks for one in reach. */
-const OFF_GRID_SITE_SPAN = 3
+/** How many sites each way from the nearest one lie within that reach. */
+const OFF_GRID_SITE_SPAN = Math.ceil(OFF_GRID_STUB_REACH_PITCHES + 0.5)
 
 /** How far around a site or move copper is looked up, in mm. */
 const LOOKUP_MM = 1
@@ -51,6 +52,9 @@ const OFF_BOARD = [-1]
  */
 export class SiteLattice {
   readonly pitch: number
+  /** Farthest a pad of another part may be from a site it starts or ends
+   * on, in mm. */
+  readonly offGridStubReach: number
   /** Rings of sites beyond the ball field. */
   readonly rings: number
   /** Signals with points beyond the lattice leave it from this ring on. */
@@ -76,6 +80,7 @@ export class SiteLattice {
     const { rules, layers, copper, input } = ctx
     const p = grid.pitch
     this.pitch = p
+    this.offGridStubReach = OFF_GRID_STUB_REACH_PITCHES * p
     this.traceReach = rules.halfTraceWidth + rules.clearance - TOLERANCE_MM
     const fieldMaxX = grid.x0 + (grid.nx - 1) * p
     const fieldMaxY = grid.y0 + (grid.ny - 1) * p
@@ -116,7 +121,7 @@ export class SiteLattice {
         const x = this.siteX(i)
         const y = this.siteY(j)
         const n = this.nodeIndex(i, j)
-        if (!isInsideOutline(ctx, x, y)) {
+        if (!isOnBoard(ctx, x, y)) {
           this.traceBlockers[n] = layers.map(() => OFF_BOARD)
           this.viaBlockers[n] = OFF_BOARD
           continue
@@ -244,6 +249,29 @@ export class SiteLattice {
     return true
   }
 
+  /** Whether a trace from `a` to `b` on a layer clears the copper added from
+   * index `first` on that is on none of the `own` nets. */
+  isSegmentClearOfCopperFrom(
+    first: number,
+    a: Point2D,
+    b: Point2D,
+    layer: string,
+    own: ReadonlySet<string>,
+  ): boolean {
+    for (const index of this.ctx.copper.near(
+      Math.min(a.x, b.x) - LOOKUP_MM,
+      Math.min(a.y, b.y) - LOOKUP_MM,
+      Math.max(a.x, b.x) + LOOKUP_MM,
+      Math.max(a.y, b.y) + LOOKUP_MM,
+    )) {
+      if (index < first) continue
+      const o = this.ctx.copper.items[index]!
+      if (!isOnLayer(o, layer) || o.ids.some((id) => own.has(id))) continue
+      if (segmentToCopperDistance(a, b, o) < this.traceReach) return false
+    }
+    return true
+  }
+
   /** The sites a ball's stub can end on: its four diagonal neighbours, or,
    * for a pad of another part, every site within reach. */
   stubSites(ball: EscapeBall, ownMask: Uint8Array): number[] {
@@ -264,7 +292,7 @@ export class SiteLattice {
           const site = { x: this.siteX(i), y: this.siteY(j) }
           if (
             Math.hypot(site.x - ball.point.x, site.y - ball.point.y) >
-            OFF_GRID_STUB_REACH_MM
+            this.offGridStubReach
           )
             continue
           if (this.isBlocked(this.traceBlockers[n]![k]!, ownMask)) continue

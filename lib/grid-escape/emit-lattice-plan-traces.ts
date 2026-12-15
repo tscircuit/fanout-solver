@@ -5,7 +5,11 @@ import type {
   GridEscapePoint,
   GridEscapeRoutePoint,
 } from "./grid-escape-types"
-import type { LatticePath, LatticePlan } from "./lattice-negotiation"
+import type {
+  LatticePath,
+  LatticePlan,
+  LatticeStep,
+} from "./lattice-negotiation"
 import type { SiteLattice } from "./site-lattice"
 
 const COORDINATE_DECIMALS = 4
@@ -113,6 +117,104 @@ function buildPathRoute(
 }
 
 /**
+ * The negotiation keeps the paths of different jobs apart on the lattice. A
+ * stub between a site and a pad of another part runs off the lattice, where
+ * nothing has compared it with the other jobs yet. Lays every job's lattice
+ * copper down, then takes the stubs one at a time and keeps each that clears
+ * all of it and the stubs kept before. Returns the paths whose end stub
+ * does not fit, whose point is then joined on a fine grid, and the jobs with
+ * a start stub that does not fit, which are left without a plan.
+ */
+function findStubsThatDoNotFit(
+  ctx: GridEscapePassContext,
+  lattice: SiteLattice,
+  jobs: readonly EscapeJob[],
+  plans: ReadonlyMap<string, LatticePlan>,
+): { openEndPaths: Set<LatticePath>; jobKeysWithoutStart: Set<string> } {
+  const openEndPaths = new Set<LatticePath>()
+  const jobKeysWithoutStart = new Set<string>()
+  const { copper, rules } = ctx
+  const firstTrialCopper = copper.items.length
+  const addTrialCopper = (job: EscapeJob, route: GridEscapeRoutePoint[]) =>
+    copper.addTraces(
+      // Trial copper is told apart by the net of its job.
+      [
+        {
+          type: "pcb_trace",
+          pcb_trace_id: `trial:${job.key}`,
+          connection_name: job.net,
+          route,
+        },
+      ],
+      rules,
+    )
+  const plannedJobs = jobs.filter(
+    (job) =>
+      job.kind !== "reserve" && job.kind !== "door" && plans.has(job.key),
+  )
+  const hasOffGridStart = (path: LatticePath) => Boolean(path.from?.offGrid)
+  for (const job of plannedJobs)
+    for (const path of plans.get(job.key)!.paths)
+      addTrialCopper(
+        job,
+        buildPathRoute(
+          ctx,
+          lattice,
+          job,
+          {
+            ...path,
+            from: hasOffGridStart(path) ? null : path.from,
+            attach: null,
+          },
+          new Set(),
+        ),
+      )
+  for (const job of plannedJobs) {
+    const own = new Set([job.net])
+    const keepIfClear = (point: GridEscapePoint, step: LatticeStep) => {
+      const site = lattice.nodeXY(step.n)
+      const isClear = lattice.isSegmentClearOfCopperFrom(
+        firstTrialCopper,
+        point,
+        site,
+        point.layer,
+        own,
+      )
+      if (isClear)
+        addTrialCopper(job, [
+          {
+            route_type: "wire",
+            x: point.x,
+            y: point.y,
+            width: rules.traceWidth,
+            layer: point.layer,
+          },
+          {
+            route_type: "wire",
+            ...site,
+            width: rules.traceWidth,
+            layer: point.layer,
+          },
+        ])
+      return isClear
+    }
+    for (const path of plans.get(job.key)!.paths) {
+      if (
+        hasOffGridStart(path) &&
+        !keepIfClear(path.from!.point, path.steps[0]!)
+      ) {
+        jobKeysWithoutStart.add(job.key)
+        break
+      }
+      if (path.attach && !keepIfClear(path.attach, path.steps.at(-1)!))
+        openEndPaths.add(path)
+    }
+  }
+  copper.removeFrom(firstTrialCopper)
+  return { openEndPaths, jobKeysWithoutStart }
+}
+
+/**
  * Turns the plans of one grid's jobs into traces and records what is left
  * of each: a supply pad without a plan waits for a drop of its own, a signal
  * that left the lattice keeps its exit and far points for the downstream
@@ -124,10 +226,18 @@ export function emitLatticePlanTraces(
   jobs: readonly EscapeJob[],
   plans: ReadonlyMap<string, LatticePlan>,
 ): void {
+  const { openEndPaths, jobKeysWithoutStart } = findStubsThatDoNotFit(
+    ctx,
+    lattice,
+    jobs,
+    plans,
+  )
   for (const job of jobs) {
     if (job.kind === "reserve" || job.kind === "door") continue
     const connection = job.connection as GridEscapeConnection
-    const plan = plans.get(job.key)
+    const plan = jobKeysWithoutStart.has(job.key)
+      ? undefined
+      : plans.get(job.key)
     if (!plan) {
       if (job.kind === "plane")
         ctx.supplyJoins.push({
@@ -154,7 +264,12 @@ export function emitLatticePlanTraces(
     let exit: GridEscapePoint | undefined
     const firstTraceIndex = ctx.traceCountByJobKey.get(job.key) ?? 0
     ctx.traceCountByJobKey.set(job.key, firstTraceIndex + plan.paths.length)
-    plan.paths.forEach((path, index) => {
+    const openEnds: GridEscapePoint[] = []
+    plan.paths.forEach((plannedPath, index) => {
+      const path = openEndPaths.has(plannedPath)
+        ? { ...plannedPath, attach: null }
+        : plannedPath
+      if (plannedPath.attach && !path.attach) openEnds.push(plannedPath.attach)
       const route = buildPathRoute(ctx, lattice, job, path, branchKeys)
       const exitId = getExitPointId(job.key, firstTraceIndex + index)
       ctx.fanoutTraces.push({
@@ -179,7 +294,10 @@ export function emitLatticePlanTraces(
       continue
     }
     // What is left of the signal for a join or the downstream router.
-    const stillOpen = plan.unreached.filter((q) => !q.exitFrom)
+    const stillOpen = [
+      ...plan.unreached.filter((q) => !q.exitFrom),
+      ...openEnds,
+    ]
     if (stillOpen.length)
       ctx.unplannedJobs.push({
         key: job.key,
@@ -204,7 +322,9 @@ export function emitLatticePlanTraces(
         stillOpen,
         reached: [
           ...job.balls.map((ball) => ball.point),
-          ...job.others.filter((q) => !plan.unreached.includes(q)),
+          ...job.others.filter(
+            (q) => !plan.unreached.includes(q) && !openEnds.includes(q),
+          ),
         ],
       })
   }

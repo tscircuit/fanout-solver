@@ -1,4 +1,5 @@
 import type { Point2D } from "../types"
+import { isWithinBoundsOrOutlined } from "./create-grid-escape-pass-context"
 import {
   isOnLayer,
   isVia,
@@ -121,11 +122,12 @@ export function searchPadDrop(
       : Math.hypot(x - point.x, y - point.y) < BARE_POINT_RADIUS_MM
   const isFree = (x: number, y: number) =>
     isInPad(x, y) ||
-    tileAt(x, y).others.every(
-      (index) =>
-        !isOnLayer(items[index]!, layer) ||
-        pointToCopperDistance(x, y, items[index]!) >= traceReach,
-    )
+    (isWithinBoundsOrOutlined(ctx, x, y) &&
+      tileAt(x, y).others.every(
+        (index) =>
+          !isOnLayer(items[index]!, layer) ||
+          pointToCopperDistance(x, y, items[index]!) >= traceReach,
+      ))
   const viaFits = (x: number, y: number) => {
     if (padCopper && pointToCopperDistance(x, y, padCopper) < rules.viaRadius)
       return false

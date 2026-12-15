@@ -1,4 +1,5 @@
 import type { Point2D } from "../types"
+import { isOnLayer, pointToCopperDistance } from "./escape-copper-geometry"
 import { EscapeCopperIndex } from "./escape-copper-index"
 import { findBallGrids } from "./find-ball-grids"
 import type {
@@ -129,6 +130,33 @@ export function createGridEscapePassContext(params: {
   for (const pad of inputPads)
     if (!pad.isFanoutSourceKeepout) copper.add(padCopper(pad, input, rules))
   copper.addTraces(inputTraces, rules)
+  // A point to connect with no copper under it is where a trace of its net
+  // will end: other nets keep their distance from that end.
+  for (const connection of input.connections as GridEscapeConnection[])
+    for (const point of connection.pointsToConnect) {
+      const hasCopper = copper
+        .near(point.x, point.y, point.x, point.y)
+        .some((index) => {
+          const o = copper.items[index]!
+          return (
+            isOnLayer(o, point.layer) &&
+            pointToCopperDistance(point.x, point.y, o) <= 0
+          )
+        })
+      if (hasCopper) continue
+      copper.add({
+        kind: "circle",
+        layers: new Set([point.layer]),
+        ids: [connection.name, connection.source_trace_id].filter(
+          (id): id is string => Boolean(id),
+        ),
+        cx: point.x,
+        cy: point.y,
+        w: 0,
+        h: 0,
+        r: rules.halfTraceWidth,
+      })
+    }
   // The board edge: a segment whose half width makes the trace clearance
   // equal the edge clearance.
   const edgeExtra = Math.max(
@@ -209,13 +237,30 @@ export function findPadAt(
   return null
 }
 
-export function isInsideOutline(
+/**
+ * Whether a search on the fine grid may step on a point. The outline of a
+ * board is copper in the index, which those searches keep away from; a
+ * request without one is held inside its bounds.
+ */
+export function isWithinBoundsOrOutlined(
+  ctx: GridEscapePassContext,
+  x: number,
+  y: number,
+): boolean {
+  if (ctx.outline) return true
+  const { minX, maxX, minY, maxY } = ctx.input.bounds
+  return x >= minX && x <= maxX && y >= minY && y <= maxY
+}
+
+/** Whether a point is on the board: inside its outline, or inside the
+ * bounds of a request that has none. */
+export function isOnBoard(
   ctx: GridEscapePassContext,
   x: number,
   y: number,
 ): boolean {
   const outline = ctx.outline
-  if (!outline) return true
+  if (!outline) return isWithinBoundsOrOutlined(ctx, x, y)
   let inside = false
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
     const a = outline[i]!

@@ -1,5 +1,8 @@
 import type { Point2D } from "../types"
-import { findPadAt } from "./create-grid-escape-pass-context"
+import {
+  findPadAt,
+  isWithinBoundsOrOutlined,
+} from "./create-grid-escape-pass-context"
 import {
   isOnLayer,
   isVia,
@@ -112,14 +115,15 @@ export function joinSignalPad(
     const list = tileAt(x, y)
     return (
       isInOwnPad(x, y, layer, list) ||
-      list.every((index) => {
-        const o = items[index]!
-        return (
-          isOwn(o) ||
-          !isOnLayer(o, layer) ||
-          pointToCopperDistance(x, y, o) >= traceReach
-        )
-      })
+      (isWithinBoundsOrOutlined(ctx, x, y) &&
+        list.every((index) => {
+          const o = items[index]!
+          return (
+            isOwn(o) ||
+            !isOnLayer(o, layer) ||
+            pointToCopperDistance(x, y, o) >= traceReach
+          )
+        }))
     )
   }
   const viaFits = (x: number, y: number) =>
@@ -134,6 +138,8 @@ export function joinSignalPad(
         rules.viaRadius + rules.clearance - TOLERANCE_MM
       )
     })
+  // The search steps from the pad, so its cells need not lie on the centre
+  // line of a trace it meets: the nearest cell is within half a step of it.
   const goalAt = (x: number, y: number, layer: string) =>
     tileAt(x, y).find((index) => {
       const o = items[index]!
@@ -141,7 +147,11 @@ export function joinSignalPad(
         isGoal(o) &&
         isOnLayer(o, layer) &&
         pointToCopperDistance(x, y, o) <=
-          (isPad(o) ? 0 : -Math.min(rules.halfTraceWidth, o.r) + TOLERANCE_MM)
+          (isPad(o)
+            ? 0
+            : -Math.min(rules.halfTraceWidth, o.r) +
+              (o.kind === "seg" ? FINE_STEP_MM / 2 : 0) +
+              TOLERANCE_MM)
       )
     })
 
@@ -297,6 +307,24 @@ export function joinSignalPad(
   const reachedPad = isPad(hit)
     ? reachedCenters.find(({ c }) => isAt(hit, c))
     : undefined
+  if (hit.kind === "seg") {
+    // End on the centre line of the trace that was met.
+    const a = hit.a!
+    const b = hit.b!
+    const last = cells.at(-1)!
+    const along =
+      ((last.x - a.x) * (b.x - a.x) + (last.y - a.y) * (b.y - a.y)) /
+      ((b.x - a.x) ** 2 + (b.y - a.y) ** 2)
+    const t = Math.min(1, Math.max(0, along))
+    const onLine = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }
+    if (Math.hypot(onLine.x - last.x, onLine.y - last.y) > TOLERANCE_MM)
+      route.push({
+        route_type: "wire",
+        ...onLine,
+        width: rules.traceWidth,
+        layer: lastLayer,
+      })
+  }
   if (reachedPad)
     route.push({
       route_type: "wire",
