@@ -41,6 +41,7 @@
     "@tscircuit/capacity-autorouter": "0.0.718",
     "@tscircuit/math-utils": "0.0.39",
     "@tscircuit/solver-utils": "0.0.19",
+    "connectivity-map": "1.0.0",
     "graphics-debug": "0.0.99"
   },
   "devDependencies": {
@@ -62,7 +63,6 @@
     "circuit-json": "0.0.479",
     "circuit-json-to-connectivity-map": "0.0.23",
     "circuit-to-svg": "0.0.364",
-    "connectivity-map": "1.0.0",
     "flatbush": "4.5.0",
     "format-si-unit": "0.0.12",
     "minicssgrid": "0.0.9",
