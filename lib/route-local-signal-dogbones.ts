@@ -303,6 +303,8 @@ export function routeLocalSignalDogbones(
     }),
   )
   const geometryRules = {
+    boardOutline: input.outline,
+    boardEdgeClearance: options.boardEdgeClearance,
     allowNonAdjacentBoundarySites:
       !input.outline?.length &&
       (options.allowNonAdjacentBoundarySites ??
