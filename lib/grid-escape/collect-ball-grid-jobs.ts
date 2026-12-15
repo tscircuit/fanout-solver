@@ -208,7 +208,7 @@ export function collectBallGridJobs(
       continue
     const id = pad.connectedTo[0]
     jobs.push({
-      key: `reserve:${id}`,
+      key: `reserve:${id}@${pad.center.x.toFixed(4)},${pad.center.y.toFixed(4)}`,
       kind: "reserve",
       connection: null,
       balls: [
@@ -218,7 +218,7 @@ export function collectBallGridJobs(
         },
       ],
       others: [],
-      plane: "reserve",
+      plane: null,
       own: new Set(pad.connectedTo),
       net: ctx.padNets.getPadNet(pad)!,
     })
@@ -227,7 +227,8 @@ export function collectBallGridJobs(
     const requestPoints = new Set<PositionKey>(
       jobs.flatMap((job) =>
         job.balls.map(
-          (ball) => `${ball.point.x.toFixed(4)},${ball.point.y.toFixed(4)}`,
+          (ball) =>
+            `${ball.point.x.toFixed(4)},${ball.point.y.toFixed(4)},${ball.point.layer}`,
         ),
       ),
     )
@@ -243,7 +244,7 @@ export function collectBallGridJobs(
       if (!ctx.padNets.hasNetToJoin(pad)) continue
       if (
         requestPoints.has(
-          `${pad.center.x.toFixed(4)},${pad.center.y.toFixed(4)}`,
+          `${pad.center.x.toFixed(4)},${pad.center.y.toFixed(4)},${pad.layers[0]}`,
         ) ||
         isPadUnderInputCopper(ctx, pad)
       )
