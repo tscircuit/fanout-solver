@@ -205,6 +205,8 @@ export interface GridEscapePassContext {
   /** Supply pad keys that got their via. */
   handledKeys: Set<string>
   unplannedJobs: UnplannedJob[]
+  /** Ball grids whose negotiation ran out of rounds. */
+  outOfRoundsComponentIds: string[]
   doneConnectionNames: Set<string>
   /** Connections some job already covers. */
   jobConnectionNames: Set<string>

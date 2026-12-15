@@ -130,6 +130,7 @@ export class GridEscapeSolver extends BaseSolver {
       unplannedCount: this.bestResult!.unplannedKeys.length,
       walledSupplyCount: this.bestResult!.walledSupplyKeys.length,
       closedWaitingPadCount: this.bestResult!.closedWaitingPadKeys.length,
+      outOfRoundsGridCount: this.bestResult!.outOfRoundsComponentIds.length,
     }
     this.solved = true
   }

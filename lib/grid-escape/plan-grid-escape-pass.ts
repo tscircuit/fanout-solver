@@ -25,6 +25,8 @@ export interface GridEscapePassResult {
   unplannedSupplyKeys: string[]
   walledSupplyKeys: string[]
   closedWaitingPadKeys: string[]
+  /** Ball grids whose negotiation ran out of rounds. */
+  outOfRoundsComponentIds: string[]
 }
 
 function getSupplyKey(connectionName: string): string {
@@ -106,6 +108,8 @@ function* planBallGrid(
   const lattice = new SiteLattice(ctx, grid, componentId === ctx.mainGridId)
   const negotiation = new LatticeNegotiation(ctx, lattice, jobs)
   yield* negotiation.negotiate()
+  if (negotiation.hasRunOutOfRounds)
+    ctx.outOfRoundsComponentIds.push(componentId)
   const firstLatticeTrace = ctx.fanoutTraces.length
   emitLatticePlanTraces(ctx, lattice, jobs, negotiation.plans)
   ctx.copper.addTraces(ctx.fanoutTraces.slice(firstLatticeTrace), ctx.rules)
@@ -267,5 +271,6 @@ export function* planGridEscapePass(
       .map((unplanned) => unplanned.key),
     walledSupplyKeys: ctx.supplyJoins.map((supply) => supply.job.key),
     closedWaitingPadKeys: [...ctx.closedWaitingPadKeys],
+    outOfRoundsComponentIds: ctx.outOfRoundsComponentIds,
   }
 }

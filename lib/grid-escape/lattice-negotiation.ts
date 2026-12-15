@@ -93,6 +93,9 @@ export class LatticeNegotiation {
   private presentFactor = INITIAL_PRESENT_FACTOR
   /** While set, a resource of another net is not passable at all. */
   private strict = false
+  /** Whether the rounds ended with resources still shared, so that jobs
+   * were routed around other nets or left out to make the plan legal. */
+  hasRunOutOfRounds = false
   private readonly L: number
 
   constructor(
@@ -577,7 +580,10 @@ export class LatticeNegotiation {
       this.presentFactor *= PRESENT_FACTOR_GROWTH
       yield
     }
-    if (!isLegal) this.dropUntilLegal()
+    if (!isLegal) {
+      this.hasRunOutOfRounds = true
+      this.dropUntilLegal()
+    }
     this.dropUngroundedJoins()
   }
 

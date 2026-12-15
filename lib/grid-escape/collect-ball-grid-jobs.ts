@@ -33,8 +33,9 @@ function barePad(
 /**
  * The jobs one ball grid's lattice plans. From the request: a signal job per
  * connection with a ball on the grid, and a plane job per supply ball. A
- * signal with a ball on the main grid is planned there alone; one that an
- * earlier grid planned goes on from the points that plan left. The
+ * signal with a ball on the main grid is planned there alone when its balls
+ * here are on the rim; one that an earlier grid planned goes on from the
+ * points that plan left. The
  * main grid, whose lattice spans the board, also takes the connections with
  * no ball on any planned grid: supply pads on an escape layer or beside the
  * field, and signals from their pads on the escape layers. Besides those,
@@ -65,6 +66,14 @@ export function collectBallGridJobs(
 
   const isOnMainGrid = (point: GridEscapePoint) =>
     findPadAt(ctx, point)?.componentId === ctx.mainGridId
+  // A ball on the rim of its grid is open to the outside on its own layer.
+  const isOnRim = (ball: EscapeBall) => {
+    const column = Math.round((ball.point.x - grid.x0) / grid.pitch)
+    const row = Math.round((ball.point.y - grid.y0) / grid.pitch)
+    return (
+      column === 0 || row === 0 || column === grid.nx - 1 || row === grid.ny - 1
+    )
+  }
 
   const jobs: EscapeJob[] = []
   // Balls of this grid whose signal the main grid plans.
@@ -82,8 +91,16 @@ export function collectBallGridJobs(
       else others.push(point)
     }
     const plane = ctx.planeLayerByConnection.get(connection.name) ?? null
-    // The main grid's lattice spans the board and reaches these balls.
-    if (!isMainGrid && !plane && balls.length && others.some(isOnMainGrid)) {
+    // The main grid's lattice spans the board and reaches a ball on the rim
+    // of this grid. A ball further in leaves through this grid's lattice
+    // first, and the main grid goes on from where that plan stopped.
+    if (
+      !isMainGrid &&
+      !plane &&
+      balls.length &&
+      others.some(isOnMainGrid) &&
+      balls.every(isOnRim)
+    ) {
       for (const ball of balls) mainGridSignalPads.add(ball.pad)
       continue
     }

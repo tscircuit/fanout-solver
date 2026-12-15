@@ -181,6 +181,7 @@ export function createGridEscapePassContext(params: {
     traceCountByJobKey: new Map(),
     handledKeys: new Set(),
     unplannedJobs: [],
+    outOfRoundsComponentIds: [],
     doneConnectionNames: new Set(),
     jobConnectionNames: new Set(),
     supplyJoins: [],
