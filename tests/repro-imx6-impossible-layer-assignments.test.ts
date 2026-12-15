@@ -60,25 +60,36 @@ test("failed i.MX6 layer choices repeat routing work after enclosed pads", async
     "routeStaticClearanceCache",
   ) as RouteBusStaticClearanceCache
   const clearanceLookups = spyOn(clearanceCache, "get")
+  expect(solver.getPartialOutput()).toBeNull()
   solver.solve()
   const lookupCount = clearanceLookups.mock.calls.length
   clearanceLookups.mockRestore()
   expect(solver.failed).toBe(true)
   expect(() => solver.getOutput()).toThrow()
-  const bestAttempt = Reflect.get(solver, "bestAttempt") as {
-    outputSrj: SimpleRouteJson
-    summary: { routedConnectionCount: number }
-  }
-  const routed = bestAttempt.summary.routedConnectionCount
-  expect(routed).toBe(1)
+  const partial = solver.getPartialOutput()!
+  expect(partial.routedConnectionNames).toEqual(["A1"])
+  expect([...partial.failedBusIds].sort()).toEqual([
+    "connection:B2",
+    "connection:B4",
+  ])
+  expect(partial.validation.valid).toBe(false)
+  expect(
+    partial.validation.issues.filter((issue) => issue.code === "missing-plan"),
+  ).toHaveLength(2)
+  expect(
+    partial.simpleRouteJson.connections.find((c) => c.name === "B2"),
+  ).toEqual(input.connections[0])
   expect(
     validateRoutedCopperDrc({
       inputSrj: input,
-      routedSrj: bestAttempt.outputSrj,
+      routedSrj: partial.simpleRouteJson,
       clearance: solver.config.clearance,
       allowBlindAndBuriedVias: false,
     }),
   ).toMatchObject({ valid: true, issues: [] })
+  partial.simpleRouteJson.connections.length = 0
+  expect(solver.getPartialOutput()!.simpleRouteJson.connections).toHaveLength(3)
+  const routed = partial.routedConnectionNames.length
   const graphics = solver.visualize()
   graphics.texts = [
     {

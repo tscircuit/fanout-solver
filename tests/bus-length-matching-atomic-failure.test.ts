@@ -124,6 +124,7 @@ test("rejects a complete fanout atomically when its corridor cannot fit length m
   const baselineSolver = createSolver(baselineBus)
   baselineSolver.solve()
   expect(baselineSolver.failed).toBe(false)
+  expect(baselineSolver.getPartialOutput()).toBeNull()
   const baselineLengths = baselineSolver
     .getOutput()
     .fanoutTraces.map(getTraceLength)
@@ -135,6 +136,7 @@ test("rejects a complete fanout atomically when its corridor cannot fit length m
   matchedSolver.solve()
   expect(matchedSolver.solved).toBe(false)
   expect(matchedSolver.failed).toBe(true)
+  expect(matchedSolver.getPartialOutput()).toBeNull()
   expect(matchedSolver.error).toContain(
     "Bus DATA_BUS could not satisfy its 0.250000mm routed-length skew within the fanout boundary",
   )

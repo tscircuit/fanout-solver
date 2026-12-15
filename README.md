@@ -311,6 +311,16 @@ bus-layer combination search.
 - `validation`: the final geometry/connectivity report, including the number of
   independently validated breakouts
 
+If some buses cannot escape, `getPartialOutput()` returns a snapshot of the
+best completed assignment. `simpleRouteJson` contains the routed prefixes and
+preserves the original endpoints of the remaining connections. Use
+`routedConnectionNames` and `failedBusIds` to select what to keep and retry.
+`validation` checks the original problem, including a `missing-plan` issue for
+each unrouted connection and any geometry issues affecting the routed prefixes.
+The method returns `null` until an assignment routes at least one connection,
+and when the best assignment routes every connection. Use `getOutput()` for a
+complete fanout.
+
 ## Dataset 01
 
 `datasets/dataset01.ts` contains five deterministic footprinter samples. The
