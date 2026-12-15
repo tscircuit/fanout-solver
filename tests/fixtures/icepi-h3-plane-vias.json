@@ -1,0 +1,284 @@
+{
+  "solverParams": {
+    "bounds": {
+      "minX": 8.5,
+      "maxX": 12.45,
+      "minY": -1.95,
+      "maxY": 2.65
+    },
+    "obstacles": [
+      {
+        "componentId": "U1",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 10.15,
+          "y": 0.35
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["H13", "H13-port", "VDD_IO"],
+        "obstacleId": "H13-pad"
+      },
+      {
+        "componentId": "U1",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 10.15,
+          "y": 1
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["H14", "H14-port", "VDD_IO"],
+        "obstacleId": "H14-pad"
+      },
+      {
+        "componentId": "U1",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 10.8,
+          "y": -0.3
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["J12", "J12-port", "VDD_SYS"],
+        "obstacleId": "J12-pad"
+      },
+      {
+        "componentId": "U1",
+        "type": "rect",
+        "shape": "circle",
+        "layers": ["top"],
+        "center": {
+          "x": 10.8,
+          "y": 1
+        },
+        "width": 0.24,
+        "height": 0.24,
+        "connectedTo": ["J14", "J14-port", "VDD_IO"],
+        "obstacleId": "J14-pad"
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 9.812408,
+          "y": -0.685092
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["VDD_IO"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 11.002408,
+          "y": -1.255092
+        },
+        "width": 0.95,
+        "height": 0.9,
+        "connectedTo": ["VDD_SYS"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 11.002408,
+          "y": 0.294908
+        },
+        "width": 0.95,
+        "height": 0.9,
+        "connectedTo": ["GND"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 12.162408,
+          "y": -0.605092
+        },
+        "width": 0.56,
+        "height": 0.62,
+        "connectedTo": ["VDD_SYS"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 8.892408,
+          "y": -0.395092
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["GND"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 9.812408,
+          "y": 0.174908
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["GND"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 10.992408,
+          "y": 2.394908
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["GND"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 10.992408,
+          "y": 1.434908
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["VDD_IO"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 11.912408,
+          "y": 1.434908
+        },
+        "width": 0.62,
+        "height": 0.56,
+        "connectedTo": ["GND"]
+      },
+      {
+        "type": "rect",
+        "layers": ["bottom"],
+        "center": {
+          "x": 12.162408,
+          "y": 0.354908
+        },
+        "width": 0.56,
+        "height": 0.62,
+        "connectedTo": ["VDD_SYS"]
+      }
+    ],
+    "connections": [
+      {
+        "name": "J12",
+        "netConnectionName": "VDD_SYS",
+        "pointsToConnect": [
+          {
+            "x": 10.8,
+            "y": -0.3,
+            "layer": "top",
+            "pointId": "J12-port"
+          }
+        ]
+      },
+      {
+        "name": "H13",
+        "netConnectionName": "VDD_IO",
+        "pointsToConnect": [
+          {
+            "x": 10.15,
+            "y": 0.35,
+            "layer": "top",
+            "pointId": "H13-port"
+          }
+        ]
+      },
+      {
+        "name": "H14",
+        "netConnectionName": "VDD_IO",
+        "pointsToConnect": [
+          {
+            "x": 10.15,
+            "y": 1,
+            "layer": "top",
+            "pointId": "H14-port"
+          }
+        ]
+      },
+      {
+        "name": "J14",
+        "netConnectionName": "VDD_IO",
+        "pointsToConnect": [
+          {
+            "x": 10.8,
+            "y": 1,
+            "layer": "top",
+            "pointId": "J14-port"
+          }
+        ]
+      }
+    ],
+    "buses": [
+      {
+        "busId": "J12",
+        "connectionNames": ["J12"],
+        "termination": {
+          "type": "plane",
+          "layer": "inner2"
+        }
+      },
+      {
+        "busId": "H13",
+        "connectionNames": ["H13"],
+        "termination": {
+          "type": "plane",
+          "layer": "inner2"
+        }
+      },
+      {
+        "busId": "H14",
+        "connectionNames": ["H14"],
+        "termination": {
+          "type": "plane",
+          "layer": "inner2"
+        }
+      },
+      {
+        "busId": "J14",
+        "connectionNames": ["J14"],
+        "termination": {
+          "type": "plane",
+          "layer": "inner2"
+        }
+      }
+    ],
+    "layerCount": 4,
+    "allowBlindAndBuriedVias": false,
+    "allowViaInPad": false,
+    "minTraceWidth": 0.1,
+    "minViaHoleDiameter": 0.2,
+    "minViaPadDiameter": 0.45,
+    "minTraceToPadEdgeClearance": 0.1,
+    "minTraceToHoleEdgeClearance": 0.2,
+    "minViaEdgeToPadEdgeClearance": 0.1,
+    "minViaHoleEdgeToViaHoleEdgeClearance": 0.2,
+    "nominalTraceWidth": 0.1
+  },
+  "solverOptions": {
+    "borderDistribution": "even",
+    "compactBusTracks": true,
+    "busDirections": {
+      "J12": "down",
+      "H13": "left",
+      "H14": "left",
+      "J14": "left"
+    },
+    "allowBlindAndBuriedVias": false
+  }
+}
