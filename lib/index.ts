@@ -57,3 +57,4 @@ export {
   routeLocalSignalDogbones,
   type LocalSignalDogboneOptions,
 } from "./route-local-signal-dogbones"
+export { NoLocalDogboneAssignmentError } from "./no-local-dogbone-assignment-error"
