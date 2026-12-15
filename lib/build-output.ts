@@ -32,7 +32,13 @@ function createViaObstacle(
     layers: via.spanLayers,
     zLayers,
     __zLayers: zLayers,
-    connectedTo: [plan.connectionName, plan.trace.pcb_trace_id],
+    connectedTo: [
+      plan.connectionName,
+      viaIndex === "endpoint"
+        ? (plan.planeEndpointTrace?.pcb_trace_id ??
+          outputIds.planeEndpointTraceId)
+        : plan.trace.pcb_trace_id,
+    ],
   }
 }
 
@@ -140,18 +146,48 @@ export function buildOutputSimpleRouteJson(params: {
           ),
         }
 
+  const seenPlaneKeys = new Set<string>()
+  const fanoutPlaneConnectivity: NonNullable<
+    SimpleRouteJsonWithFanoutPlanes["fanoutPlaneConnectivity"]
+  > = []
+  const incomingPlanes =
+    "fanoutPlaneConnectivity" in inputSrj &&
+    Array.isArray(inputSrj.fanoutPlaneConnectivity)
+      ? inputSrj.fanoutPlaneConnectivity
+      : []
+  for (const planeEntry of incomingPlanes) {
+    if (
+      !planeEntry ||
+      typeof planeEntry !== "object" ||
+      !("connectionName" in planeEntry) ||
+      typeof planeEntry.connectionName !== "string" ||
+      !("layer" in planeEntry) ||
+      typeof planeEntry.layer !== "string"
+    ) {
+      continue
+    }
+    const planeKey = `${planeEntry.connectionName}\0${planeEntry.layer}`
+    if (seenPlaneKeys.has(planeKey)) continue
+    seenPlaneKeys.add(planeKey)
+    fanoutPlaneConnectivity.push({
+      connectionName: planeEntry.connectionName,
+      layer: planeEntry.layer,
+    })
+  }
+  for (const plan of plans) {
+    if (plan.termination.type !== "plane") continue
+    const planeKey = `${plan.connectionName}\0${plan.termination.layer}`
+    if (seenPlaneKeys.has(planeKey)) continue
+    seenPlaneKeys.add(planeKey)
+    fanoutPlaneConnectivity.push({
+      connectionName: plan.connectionName,
+      layer: plan.termination.layer,
+    })
+  }
+
   return {
     ...inputSrj,
-    fanoutPlaneConnectivity: plans.flatMap((plan) =>
-      plan.termination.type === "plane"
-        ? [
-            {
-              connectionName: plan.connectionName,
-              layer: plan.termination.layer,
-            },
-          ]
-        : [],
-    ),
+    fanoutPlaneConnectivity,
     bounds: outputBounds,
     connections: outputConnections.filter(
       (connection) => !planeTerminatedConnectionNames.has(connection.name),
