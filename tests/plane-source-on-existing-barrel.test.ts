@@ -79,6 +79,7 @@ test("a source pad centered on an existing plane barrel needs no new escape", as
   solver.solve()
   expect(solver.solved).toBe(true)
   const output = solver.getOutput()
+  expect(output.planeTerminations).toHaveLength(1)
   expect(output.validation.valid).toBe(true)
   expect(
     output.fanoutTraces.flatMap((trace) =>

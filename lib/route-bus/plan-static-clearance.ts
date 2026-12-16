@@ -267,13 +267,21 @@ export function planIsStaticallyClear(params: {
       for (const via of getPlanVias(plan)) {
         for (const existingVia of traceCopper.vias) {
           const separation = distance(via.center, existingVia.center)
-          const sameBarrel = separation < 1e-9 &&
+          const sameBarrel =
+            separation < 1e-9 &&
             Math.abs(via.holeDiameter - existingVia.holeDiameter) < 1e-9 &&
             Math.abs(via.diameter - existingVia.diameter) < 1e-9
           if (sameBarrel) continue
-          if (via.spanLayers.some((layer) => existingVia.spanLayers.includes(layer)) &&
-            separation < (via.holeDiameter + existingVia.holeDiameter) / 2 +
-              (srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0) - 1e-9) return false
+          if (
+            via.spanLayers.some((layer) =>
+              existingVia.spanLayers.includes(layer),
+            ) &&
+            separation <
+              (via.holeDiameter + existingVia.holeDiameter) / 2 +
+                (srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0) -
+                1e-9
+          )
+            return false
         }
       }
       continue

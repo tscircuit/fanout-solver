@@ -68,15 +68,16 @@ export function planIsClearOfPlans(params: {
       )
     }
     const sharePlaneCopper =
-      mergeSameNetCopper || plansShareSourcePort || (
-      allowSameNetPlaneMerges &&
-      plan.termination.type === "plane" &&
-      otherPlan.termination.type === "plane" &&
-      connectionsShareElectricalNet(
-        srj,
-        plan.connectionName,
-        otherPlan.connectionName,
-      ))
+      mergeSameNetCopper ||
+      plansShareSourcePort ||
+      (allowSameNetPlaneMerges &&
+        plan.termination.type === "plane" &&
+        otherPlan.termination.type === "plane" &&
+        connectionsShareElectricalNet(
+          srj,
+          plan.connectionName,
+          otherPlan.connectionName,
+        ))
     const drillClearance = srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0
     const otherSegments = getPlanSegments(otherPlan)
     const otherVias = getPlanVias(otherPlan)
@@ -131,7 +132,8 @@ export function planIsClearOfPlans(params: {
         }
       }
       for (const otherVia of otherVias) {
-        const sameBarrel = sharePlaneCopper &&
+        const sameBarrel =
+          sharePlaneCopper &&
           distance(planVia.center, otherVia.center) < 1e-9 &&
           Math.abs(planVia.holeDiameter - otherVia.holeDiameter) < 1e-9 &&
           Math.abs(planVia.diameter - otherVia.diameter) < 1e-9

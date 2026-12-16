@@ -93,6 +93,7 @@ test("blocked plane escapes use native winding to reach an earlier same-net via"
   solver.solve()
   expect(solver.solved).toBe(true)
   const output = solver.getOutput()
+  expect(output.planeTerminations).toHaveLength(1)
   expect(output.validation.valid).toBe(true)
   expect(
     output.fanoutTraces.flatMap((trace) =>

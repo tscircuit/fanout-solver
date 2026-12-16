@@ -220,12 +220,17 @@ function extractTraceSegments(params: {
 }
 
 /** A source pad at an existing barrel center is already physically dropped. */
-function sourceTouchesPlaneBarrel(
-  plan: FanoutRoutePlan,
-  inputSrj: SimpleRouteJson,
-  copperSrj: SimpleRouteJson,
-  allowBlindAndBuriedVias: boolean,
-): boolean {
+function sourceTouchesPlaneBarrel({
+  plan,
+  inputSrj,
+  copperSrj,
+  allowBlindAndBuriedVias,
+}: {
+  plan: FanoutRoutePlan
+  inputSrj: SimpleRouteJson
+  copperSrj: SimpleRouteJson
+  allowBlindAndBuriedVias: boolean
+}): boolean {
   if (plan.termination.type !== "plane") return false
   const planeLayer = plan.termination.layer
   return getAllRoutedTraceCopper(copperSrj, allowBlindAndBuriedVias).some(
@@ -331,12 +336,12 @@ function validatePlanStructure(params: {
     pointsMatch(plan.exitPoint, plan.sourcePoint)
   if (
     !isAllowedViaInPadPlaneTermination &&
-    !sourceTouchesPlaneBarrel(
+    !sourceTouchesPlaneBarrel({
       plan,
       inputSrj,
-      outputSrj,
+      copperSrj: outputSrj,
       allowBlindAndBuriedVias,
-    ) &&
+    }) &&
     (plan.segments.length === 0 || plan.length <= EPSILON)
   ) {
     addIssue(
@@ -679,12 +684,12 @@ function validateBreakoutConnectivity(params: {
     if (
       first.termination.type === "plane"
         ? Boolean(first.via) ||
-          sourceTouchesPlaneBarrel(
-            first,
+          sourceTouchesPlaneBarrel({
+            plan: first,
             inputSrj,
-            outputSrj,
+            copperSrj: outputSrj,
             allowBlindAndBuriedVias,
-          ) ||
+          }) ||
           preloadedCopper.some(
             (copper) =>
               connectionsShareElectricalNet(

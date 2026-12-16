@@ -4,7 +4,7 @@ import type { FanoutRoutePlan } from "../types"
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
 import { getAxis, directionSign } from "./directions"
 import { getPlanVias } from "./plan-copper"
-import { routePlaneTerminatedBus } from "./route-plane-terminated-bus"
+import { getPlaneViaReusePlan } from "./get-plane-via-reuse-plan"
 import { getStraightOr45ConnectorVariants } from "./source-escape"
 import type { RouteBusParams } from "./types"
 
@@ -50,16 +50,10 @@ export function getPlaneViaReuseAlternative(
           )
         if (originalPlan && pathLength > originalPlan.length + 1e-9) continue
         if (bestPlan && pathLength >= bestPlan.length - 1e-9) continue
-        const candidatePlan = routePlaneTerminatedBus({
-          ...routeParams,
-          bus: { ...bus, connections: [connection] },
-          fixedViaPointsByConnectionIndex: new Map([
-            [connection.connectionIndex, via.center],
-          ]),
-          sourceEscapePaths: new Map([[connection.connectionIndex, path]]),
-          // Different paths to the same site need independent static checks.
-          staticClearanceCache: undefined,
-        })?.[0]
+        const candidatePlan = getPlaneViaReusePlan(
+          { connection, viaPoint: via.center, path },
+          routeParams,
+        )
         if (!candidatePlan || candidatePlan.via) continue
         const longerThanOriginal =
           originalPlan && candidatePlan.length > originalPlan.length + 1e-9
@@ -133,14 +127,25 @@ export function getPlaneViaReuseAlternative(
           (!originalPlan || winding.length <= originalPlan.length + 1e-9) &&
           (!bestPlan || winding.length < bestPlan.length)
         ) {
-          winding.targetLayer = params.targetLayer
-          // The source-layer path search uses an internal edge to orient its
-          // lattice. A plane route keeps its original logical termination.
-          if (!bus.exitEdge) {
-            delete winding.exitEdge
-            delete winding.cornerBandSide
-          }
-          bestPlan = winding
+          const path = [
+            connection.sourcePoint,
+            ...winding.segments.map((segment) => segment.end),
+          ]
+          const planePlan = getPlaneViaReusePlan(
+            { connection, viaPoint: via.center, path },
+            routeParams,
+          )
+          if (!planePlan || planePlan.via) continue
+          if (originalPlan?.planeEndpointTrace && !planePlan.planeEndpointTrace)
+            continue
+          if (
+            originalPlan &&
+            (planePlan.length > originalPlan.length + 1e-9 ||
+              getPlanVias(planePlan).length > getPlanVias(originalPlan).length)
+          )
+            continue
+          if (!bestPlan || planePlan.length < bestPlan.length)
+            bestPlan = planePlan
         }
       }
     }
