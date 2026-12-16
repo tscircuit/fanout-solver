@@ -113,6 +113,39 @@ test("plane terminations reuse a same-net via from an earlier native phase", asy
     }).valid,
   ).toBe(true)
   expect(input).toEqual(before)
+  const bottomInput = structuredClone(input)
+  bottomInput.connections[0]!.pointsToConnect[0] = {
+    ...bottomInput.connections[0]!.pointsToConnect[0]!,
+    layer: "bottom",
+  }
+  bottomInput.obstacles[0]!.layers = ["bottom"]
+  // Without explicit metadata, the board policy still makes this a through via.
+  bottomInput.traces![0]!.route[2] = {
+    route_type: "via",
+    x: 0.3,
+    y: 0,
+    from_layer: "top",
+    to_layer: "inner1",
+    via_diameter: 0.3,
+    via_hole_diameter: 0.1,
+  }
+  const bottomSolver = new FanoutSolver(bottomInput, {
+    buses: bottomInput.buses,
+    sharedBoundary: bottomInput.bounds,
+    escapeLayers: ["inner1"],
+    allowBlindAndBuriedVias: false,
+    allowSameNetMerges: true,
+    denseUnrestrictedPlaneRoutingBusIds: ["GND_PLANE"],
+  })
+  bottomSolver.solve()
+  expect(bottomSolver.solved).toBe(true)
+  const bottomOutput = bottomSolver.getOutput()
+  expect(bottomOutput.validation.valid).toBe(true)
+  expect(
+    bottomOutput.fanoutTraces.flatMap((trace) =>
+      trace.route.filter((point) => point.route_type === "via"),
+    ),
+  ).toHaveLength(0)
   await expect(
     getSvgFromGraphicsObject(visualizeSimpleRouteJson(output.simpleRouteJson)),
   ).toMatchSvgSnapshot(import.meta.path)

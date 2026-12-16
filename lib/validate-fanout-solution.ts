@@ -674,7 +674,10 @@ function validateBreakoutConnectivity(params: {
     sharedBoundary,
     issues,
   } = params
-  const preloadedCopper = getAllRoutedTraceCopper(inputSrj)
+  const preloadedCopper = getAllRoutedTraceCopper(
+    inputSrj,
+    allowBlindAndBuriedVias,
+  )
   const connectedPlans = new Set<FanoutRoutePlan>()
   const neighboringPlans = new Map<FanoutRoutePlan, FanoutRoutePlan[]>()
   for (const plan of plans) neighboringPlans.set(plan, [])
