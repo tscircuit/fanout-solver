@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
+import type { FanoutBusSpec } from "lib/types"
 import { FanoutSolver } from "lib/fanout-solver"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
 import { validateOriginalEndpointConnectivity } from "lib/validate-original-endpoint-connectivity"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 
 test("plane terminations reuse a same-net via from an earlier native phase", async () => {
-  const input: SimpleRouteJson = {
+  const input: SimpleRouteJson & { buses: FanoutBusSpec[] } = {
     layerCount: 4,
     minTraceWidth: 0.1,
     minViaPadDiameter: 0.3,
@@ -29,7 +30,7 @@ test("plane terminations reuse a same-net via from an earlier native phase", asy
         connectionNames: ["GND_NEW"],
         termination: { type: "plane", layer: "inner1" },
       },
-    ] as never,
+    ],
     obstacles: [
       {
         type: "rect",
@@ -68,7 +69,7 @@ test("plane terminations reuse a same-net via from an earlier native phase", asy
   }
   const before = structuredClone(input)
   const solver = new FanoutSolver(input, {
-    buses: input.buses as never,
+    buses: input.buses,
     sharedBoundary: input.bounds,
     escapeLayers: ["inner1"],
     allowBlindAndBuriedVias: false,
