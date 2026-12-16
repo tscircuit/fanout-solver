@@ -32,7 +32,7 @@ export function getPlaneViaReuseAlternative(
         distance(connection.sourcePoint, a.center) -
         distance(connection.sourcePoint, b.center),
     )
-    for (const [viaIndex, via] of availableVias.entries()) {
+    for (const via of availableVias) {
       const forwardDistance =
         directionSign(direction) *
         (getAxis(via.center, direction) -
@@ -67,7 +67,6 @@ export function getPlaneViaReuseAlternative(
           bestPlan = candidatePlan
       }
       if (
-        viaIndex < 24 &&
         (!bestPlan ||
           distance(connection.sourcePoint, via.center) <
             bestPlan.length - 1e-9) &&
@@ -116,10 +115,9 @@ export function getPlaneViaReuseAlternative(
           allowSourceLayerRouting: true,
           allowSameNetMerges: true,
           gridStepDivisor: 2,
-          gridStep: params.traceWidth / 4,
-          maximumSearchStates: 120000,
+          gridStep: params.windingGridStep ?? params.traceWidth / 4,
           maximumRouteOrderAttempts: 1,
-          heuristicWeight: 2,
+          heuristicWeight: params.windingHeuristicWeight ?? 2,
         })?.[0]
         if (
           winding &&
