@@ -196,9 +196,10 @@ export function normalizeFanoutPlanTargetPath(
   others: readonly FanoutRoutePlan[],
   bus: PreparedBus,
   removeReversingCorners = false,
-  chamfer = params.traceWidth / 4,
+  chamfer = (bus.traceWidth ?? params.traceWidth) / 4,
 ): FanoutRoutePlan | null {
-  const { inputSrj, layerNames, traceWidth, clearance } = params
+  const { inputSrj, layerNames, clearance } = params
+  const traceWidth = bus.traceWidth ?? params.traceWidth
   const firstVia = plan.trace.route.findIndex((p) => p.route_type === "via")
   if (firstVia < 0) return null
   const points = plan.trace.route
@@ -410,7 +411,8 @@ function normalizePlaneSourcePath(
   if (!source?.sourceObstacle) return null
   const firstVia = plan.trace.route.findIndex((p) => p.route_type === "via")
   if (firstVia < 1) return null
-  const { inputSrj, traceWidth, clearance, layerNames } = params
+  const { inputSrj, clearance, layerNames } = params
+  const traceWidth = bus.traceWidth ?? params.traceWidth
   // Plane drops are already joined by their declared plane. Preserve the
   // routing stage's permission to reuse that net's existing copper, while
   // keeping signal branches and the plan's own returning arms separate.
@@ -672,7 +674,7 @@ export function normalizeFanoutPlanCorners(
     // Try progressively smaller chamfers to preserve an already matched bus.
     // Sub-grid stubs can have less remaining length slack than the trace width.
     for (
-      let chamfer = params.traceWidth / 4;
+      let chamfer = (bus.traceWidth ?? params.traceWidth) / 4;
       chamfer >= 1e-6;
       chamfer = Math.max(1e-6, chamfer / 4)
     ) {

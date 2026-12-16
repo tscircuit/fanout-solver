@@ -89,7 +89,6 @@ test("blocked plane escapes use native winding to reach an earlier same-net via"
     sharedBoundary: input.bounds,
     escapeLayers: ["inner1"],
     allowBlindAndBuriedVias: false,
-    allowSameNetMerges: true,
   })
   solver.solve()
   expect(solver.solved).toBe(true)

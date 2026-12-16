@@ -22,6 +22,7 @@ export function routeRemainingPlaneBuses(
       bus,
       targetLayer: bus.termination.layer,
       acceptedPlans: plans,
+      allowSameNetMerges: true,
       allowSameNetPlaneMerges: true,
     })
     if (!additions) continue

@@ -25,9 +25,10 @@ test("normalizes plane source corners without moving pads, physical vias, or nei
   const inputSrj: SimpleRouteJson = {
     bounds,
     layerCount: 4,
-    minTraceWidth: rules.traceWidth,
+    minTraceWidth: 0.07,
     connections: sources.map((source, i) => ({
       name: `P${i}`,
+      nominalTraceWidth: rules.traceWidth,
       pointsToConnect: [
         { ...source, layer: "top", pointId: `P${i}`, pcb_port_id: `P${i}` },
       ],
@@ -104,6 +105,7 @@ test("normalizes plane source corners without moving pads, physical vias, or nei
   const before = JSON.stringify({ inputSrj, preparedBuses, plans })
   const normalized = normalizeFanoutPlanCorners({
     ...rules,
+    traceWidth: inputSrj.minTraceWidth,
     inputSrj,
     preparedBuses,
     plans,
@@ -115,6 +117,7 @@ test("normalizes plane source corners without moving pads, physical vias, or nei
   expect(
     normalizeFanoutPlanCorners({
       ...rules,
+      traceWidth: inputSrj.minTraceWidth,
       inputSrj,
       preparedBuses,
       plans,
@@ -126,6 +129,9 @@ test("normalizes plane source corners without moving pads, physical vias, or nei
     expect(normalized![i]!.exitPoint).toBe(plans[i]!.exitPoint)
     expect(normalized![i]!.trace.route[0]).toBe(plans[i]!.trace.route[0])
     const route = normalized![i]!.segments
+    expect(route.every((segment) => segment.width === rules.traceWidth)).toBe(
+      true,
+    )
     for (let j = 0; j < route.length; j++) {
       const a = route[j]!,
         b = route[j + 1],
