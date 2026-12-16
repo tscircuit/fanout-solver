@@ -1,4 +1,4 @@
-import { getFanoutPlaneTerminations } from "./get-fanout-plane-terminations"
+import { getFanoutPlaneTerminations } from "./route-bus/get-existing-plane-vias"
 import { routeRemainingPlaneBuses } from "./route-remaining-plane-buses"
 import { shouldUseSourceOriginRouting } from "./route-source-origin-buses"
 import { preparePeripheralSourceReservations } from "./prepare-peripheral-source-reservations"

@@ -1,10 +1,10 @@
 import { routeViaMinimalWinding } from "../route-via-minimal-winding"
 import { distance } from "../geometry"
-import type { FanoutRoutePlan } from "../types"
+import type { FanoutRoutePlan, Point2D, PreparedConnection } from "../types"
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
 import { getAxis, directionSign } from "./directions"
 import { getPlanVias } from "./plan-copper"
-import { getPlaneViaReusePlan } from "./get-plane-via-reuse-plan"
+import { routePlaneTerminatedBus } from "./route-plane-terminated-bus"
 import { getStraightOr45ConnectorVariants } from "./source-escape"
 import type { RouteBusParams } from "./types"
 
@@ -162,4 +162,30 @@ export function getPlaneViaReuseAlternative(
     }
   }
   return plans
+}
+
+/** Source-layer path points use board-world mm (+X right, +Y up).
+ * Retain the plane termination and any original remote endpoint copper. */
+function getPlaneViaReusePlan(
+  {
+    connection,
+    viaPoint,
+    path,
+  }: {
+    connection: PreparedConnection
+    viaPoint: Point2D
+    path: readonly Point2D[]
+  },
+  params: RouteBusParams,
+): FanoutRoutePlan | undefined {
+  return routePlaneTerminatedBus({
+    ...params,
+    bus: { ...params.bus, connections: [connection] },
+    fixedViaPointsByConnectionIndex: new Map([
+      [connection.connectionIndex, viaPoint],
+    ]),
+    sourceEscapePaths: new Map([[connection.connectionIndex, path]]),
+    // Distinct paths to one barrel require separate clearance checks.
+    staticClearanceCache: undefined,
+  })?.[0]
 }
