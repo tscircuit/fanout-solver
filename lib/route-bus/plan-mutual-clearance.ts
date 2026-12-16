@@ -48,22 +48,18 @@ export function planIsClearOfPlans(params: {
   const planSegments = getPlanSegments(plan)
   const planVias = getPlanVias(plan)
   for (const otherPlan of otherPlans) {
-    if (
+    const mergeSameNetCopper =
       allowSameNetMerges &&
       connectionsShareElectricalNet(
         srj,
         plan.connectionName,
         otherPlan.connectionName,
       )
-    ) {
-      continue
-    }
     const plansShareSourcePort =
       (plan.sourcePoint.pcb_port_id &&
         plan.sourcePoint.pcb_port_id === otherPlan.sourcePoint.pcb_port_id) ||
       (plan.sourcePoint.pointId &&
         plan.sourcePoint.pointId === otherPlan.sourcePoint.pointId)
-    if (plansShareSourcePort) continue
     const recordBlocker = (): void => {
       if (otherPlan.busId === plan.busId) return
       blockingBusCounts?.set(
@@ -72,6 +68,7 @@ export function planIsClearOfPlans(params: {
       )
     }
     const sharePlaneCopper =
+      mergeSameNetCopper || plansShareSourcePort || (
       allowSameNetPlaneMerges &&
       plan.termination.type === "plane" &&
       otherPlan.termination.type === "plane" &&
@@ -79,11 +76,8 @@ export function planIsClearOfPlans(params: {
         srj,
         plan.connectionName,
         otherPlan.connectionName,
-      )
-    const drillClearance = Math.max(
-      srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0,
-      srj.minPlatedHoleDrillEdgeToDrillEdgeClearance ?? 0,
-    )
+      ))
+    const drillClearance = srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0
     const otherSegments = getPlanSegments(otherPlan)
     const otherVias = getPlanVias(otherPlan)
     let segmentIndex = segmentIndexes?.get(otherPlan)
@@ -137,6 +131,11 @@ export function planIsClearOfPlans(params: {
         }
       }
       for (const otherVia of otherVias) {
+        const sameBarrel = sharePlaneCopper &&
+          distance(planVia.center, otherVia.center) < 1e-9 &&
+          Math.abs(planVia.holeDiameter - otherVia.holeDiameter) < 1e-9 &&
+          Math.abs(planVia.diameter - otherVia.diameter) < 1e-9
+        if (sameBarrel) continue
         const requiredDistance = sharePlaneCopper
           ? (planVia.holeDiameter + otherVia.holeDiameter) / 2 + drillClearance
           : (planVia.diameter + otherVia.diameter) / 2 + clearance
