@@ -1,6 +1,7 @@
 import type { CopperLayer } from "./types"
 import {
   distance,
+  obstacleIsCircular,
   distancePointToObstacle,
   distancePointToSegment,
   distanceSegmentToObstacle,
@@ -238,6 +239,18 @@ export function planIsStaticallyClear(params: {
         allowSameNetMerges &&
         obstacleSharesElectricalNet(srj, obstacle, plan.connectionName)
       ) {
+        // A plated obstacle carries no hole size. Its copper diameter bounds
+        // that hole, so merged annuli still keep distinct drills separated.
+        if (
+          obstacleIsCircular(obstacle) &&
+          obstacle.layers.length > 1 &&
+          distance(via.center, obstacle.center) <
+            (via.holeDiameter + Math.min(obstacle.width, obstacle.height)) / 2 +
+              (srj.minViaHoleEdgeToViaHoleEdgeClearance ?? clearance) -
+              1e-9
+        ) {
+          return false
+        }
         continue
       }
       if (

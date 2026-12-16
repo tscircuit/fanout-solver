@@ -8,7 +8,7 @@ type ShapeAwareObstacle = Obstacle & {
   ccwRotationDegrees?: number
 }
 
-function obstacleIsCircular(obstacle: Obstacle): boolean {
+export function obstacleIsCircular(obstacle: Obstacle): boolean {
   return (obstacle as ShapeAwareObstacle).shape === "circle"
 }
 

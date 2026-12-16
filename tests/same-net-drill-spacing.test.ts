@@ -112,6 +112,31 @@ test("same-net copper merging preserves drill clearance and exact barrel reuse",
   expect(planIsStaticallyClear(staticParams)).toBe(true)
   otherPlan.via.center.x = 0
   expect(planIsClearOfPlans(mutualParams)).toBe(true)
+  // Core represents standalone plated vias as multilayer circular obstacles.
+  // Their same-net copper must not permit another drill through the annulus.
+  const standaloneBarrelInput = {
+    ...input,
+    traces: [],
+    obstacles: [
+      sourceObstacle,
+      {
+        type: "rect" as const,
+        shape: "circle" as const,
+        center: { x: 0.25, y: 0 },
+        width: 0.3,
+        height: 0.3,
+        layers: ["top", "inner1", "inner2", "bottom"],
+        connectedTo: ["GND"],
+      },
+    ],
+  }
+  expect(
+    planIsStaticallyClear({ ...staticParams, srj: standaloneBarrelInput }),
+  ).toBe(false)
+  standaloneBarrelInput.obstacles[1]!.center.x = 0.4
+  expect(
+    planIsStaticallyClear({ ...staticParams, srj: standaloneBarrelInput }),
+  ).toBe(true)
   const defaultHoleTrace = structuredClone(input.traces![0]!)
   const defaultHoleVia = defaultHoleTrace.route[0]!
   if (defaultHoleVia.route_type !== "via") throw new Error("Expected via")
