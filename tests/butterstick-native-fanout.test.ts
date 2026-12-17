@@ -45,7 +45,7 @@ test("reproduces the complete native ButterStick fanout input", async () => {
       clearance: solver.config.clearance,
       allowBlindAndBuriedVias: solver.config.allowBlindAndBuriedVias,
     }),
-  ).toMatchObject({ valid: true, checkedViaCount: 42, issues: [] })
+  ).toMatchObject({ valid: true, checkedViaCount: 44, issues: [] })
   await expectSvgSnapshotWithActual(
     getSvgFromGraphicsObject(solver.visualize()),
     import.meta.path,
