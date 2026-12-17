@@ -1,3 +1,4 @@
+import { dogboneClearsBoardOutline } from "../dogbone-clears-board-outline"
 import type { CopperLayer } from "./types"
 import {
   distance,
@@ -136,6 +137,38 @@ export function planIsStaticallyClear(params: {
     return false
   }
   const segments = getPlanSegments(plan)
+  const boardEdgeClearance =
+    (srj as SimpleRouteJson & { minBoardEdgeClearance?: number })
+      .minBoardEdgeClearance ?? 0
+  if (
+    srj.outline?.length &&
+    (segments.some(
+      (segment) =>
+        !dogboneClearsBoardOutline({
+          sourceSegment: segment,
+          viaPoint: segment.end,
+          outline: srj.outline,
+          viaDiameter: 0,
+          boardEdgeClearance,
+        }),
+    ) ||
+      getPlanVias(plan).some(
+        (via) =>
+          !dogboneClearsBoardOutline({
+            sourceSegment: {
+              start: via.center,
+              end: via.center,
+              width: 0,
+              layer: plan.sourceLayer,
+            },
+            viaPoint: via.center,
+            outline: srj.outline,
+            viaDiameter: via.diameter,
+            boardEdgeClearance,
+          }),
+      ))
+  )
+    return false
   let segmentResults:
     | [WeakMap<RoutedSegment, boolean>, WeakMap<RoutedSegment, boolean>]
     | undefined
