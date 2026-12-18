@@ -219,16 +219,54 @@ function extractTraceSegments(params: {
   return segments
 }
 
+/** A source pad at an existing barrel center is already physically dropped. */
+function sourceTouchesPlaneBarrel({
+  plan,
+  inputSrj,
+  copperSrj,
+  allowBlindAndBuriedVias,
+}: {
+  plan: FanoutRoutePlan
+  inputSrj: SimpleRouteJson
+  copperSrj: SimpleRouteJson
+  allowBlindAndBuriedVias: boolean
+}): boolean {
+  if (plan.termination.type !== "plane") return false
+  const planeLayer = plan.termination.layer
+  return getAllRoutedTraceCopper(copperSrj, allowBlindAndBuriedVias).some(
+    (copper) =>
+      connectionsShareElectricalNet(
+        inputSrj,
+        plan.connectionName,
+        copper.connectionName,
+      ) &&
+      copper.vias.some(
+        (via) =>
+          via.spanLayers.includes(planeLayer) &&
+          via.spanLayers.includes(plan.sourceLayer) &&
+          pointsMatch(via.center, plan.sourcePoint),
+      ),
+  )
+}
+
 function validatePlanStructure(params: {
   plan: FanoutRoutePlan
   preparedBus: PreparedBus | undefined
   inputSrj: SimpleRouteJson
   outputSrj: SimpleRouteJson
+  allowBlindAndBuriedVias: boolean
   sharedBoundary: Bounds
   issues: FanoutValidationIssue[]
 }): void {
-  const { plan, preparedBus, inputSrj, outputSrj, sharedBoundary, issues } =
-    params
+  const {
+    plan,
+    preparedBus,
+    inputSrj,
+    outputSrj,
+    allowBlindAndBuriedVias,
+    sharedBoundary,
+    issues,
+  } = params
   const inputConnection = inputSrj.connections[plan.connectionIndex]
   if (!inputConnection || inputConnection.name !== plan.connectionName) {
     addIssue(
@@ -298,6 +336,12 @@ function validatePlanStructure(params: {
     pointsMatch(plan.exitPoint, plan.sourcePoint)
   if (
     !isAllowedViaInPadPlaneTermination &&
+    !sourceTouchesPlaneBarrel({
+      plan,
+      inputSrj,
+      copperSrj: outputSrj,
+      allowBlindAndBuriedVias,
+    }) &&
     (plan.segments.length === 0 || plan.length <= EPSILON)
   ) {
     addIssue(
@@ -617,10 +661,23 @@ function plansHaveConnectedCopper(
 function validateBreakoutConnectivity(params: {
   plans: readonly FanoutRoutePlan[]
   inputSrj: SimpleRouteJson
+  outputSrj: SimpleRouteJson
+  allowBlindAndBuriedVias: boolean
   sharedBoundary: Bounds
   issues: FanoutValidationIssue[]
 }): Set<FanoutRoutePlan> {
-  const { plans, inputSrj, sharedBoundary, issues } = params
+  const {
+    plans,
+    inputSrj,
+    outputSrj,
+    allowBlindAndBuriedVias,
+    sharedBoundary,
+    issues,
+  } = params
+  const preloadedCopper = getAllRoutedTraceCopper(
+    inputSrj,
+    allowBlindAndBuriedVias,
+  )
   const connectedPlans = new Set<FanoutRoutePlan>()
   const neighboringPlans = new Map<FanoutRoutePlan, FanoutRoutePlan[]>()
   for (const plan of plans) neighboringPlans.set(plan, [])
@@ -629,7 +686,39 @@ function validateBreakoutConnectivity(params: {
     const first = plans[firstIndex]!
     if (
       first.termination.type === "plane"
-        ? Boolean(first.via)
+        ? Boolean(first.via) ||
+          sourceTouchesPlaneBarrel({
+            plan: first,
+            inputSrj,
+            copperSrj: outputSrj,
+            allowBlindAndBuriedVias,
+          }) ||
+          preloadedCopper.some(
+            (copper) =>
+              connectionsShareElectricalNet(
+                inputSrj,
+                first.connectionName,
+                copper.connectionName,
+              ) &&
+              copper.vias.some(
+                (via) =>
+                  via.spanLayers.includes(
+                    first.termination.type === "plane"
+                      ? first.termination.layer
+                      : "",
+                  ) &&
+                  getPlanSegments(first).some(
+                    (segment) =>
+                      via.spanLayers.includes(segment.layer) &&
+                      distancePointToSegment(
+                        via.center,
+                        segment.start,
+                        segment.end,
+                      ) <=
+                        (via.diameter + segment.width) / 2 + EPSILON,
+                  ),
+              ),
+          )
         : first.segments.some(
             (segment) =>
               pointIsOnBoundary(segment.start, sharedBoundary) ||
@@ -1128,6 +1217,7 @@ export function validateFanoutSolution(params: {
       preparedBus: preparedBusById.get(plan.busId),
       inputSrj,
       outputSrj,
+      allowBlindAndBuriedVias,
       sharedBoundary,
       issues,
     })
@@ -1135,6 +1225,8 @@ export function validateFanoutSolution(params: {
   const connectedPlans = validateBreakoutConnectivity({
     plans,
     inputSrj,
+    outputSrj,
+    allowBlindAndBuriedVias,
     sharedBoundary,
     issues,
   })

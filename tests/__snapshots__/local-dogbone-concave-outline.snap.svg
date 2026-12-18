@@ -1,0 +1,44 @@
+<svg width="640" height="640" viewBox="0 0 640 640" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g><polyline data-points="3,-4 3,4 -3,4 -3,-4 -1,-4 -1,0 1,0 1,-4 3,-4" data-type="line" data-label="" points="530,600 530,40 110,40 110,600 250,600 250,320 390,320 390,600 530,600" fill="none" stroke="#777" stroke-linejoin="round" stroke-width="2.8000000000000003"/></g><g><polyline data-points="-1.6,-1.6 -2,-2 -2,-2 -2,-2" data-type="line" data-label="" points="208,432 180,460 180,460 180,460" fill="none" stroke="#e90" stroke-linejoin="round" stroke-width="7"/></g><g><polyline data-points="-1.6,2.4 -1.1999999999999997,2 -1.1999999999999997,2 -1.1999999999999997,2" data-type="line" data-label="" points="208,152 236,180 236,180 236,180" fill="none" stroke="#e90" stroke-linejoin="round" stroke-width="7"/></g><circle data-type="circle" data-label="" data-x="-2.4" data-y="-2.4" cx="152" cy="488" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-2.4" data-y="-1.6" cx="152" cy="432" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-1.6" data-y="-2.4" cx="208" cy="488" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-1.6" data-y="-1.6" cx="208" cy="432" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-2.4" data-y="2.4" cx="152" cy="152" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-2.4" data-y="3.2" cx="152" cy="96" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-1.6" data-y="2.4" cx="208" cy="152" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-1.6" data-y="3.2" cx="208" cy="96" r="14" fill="#c44" stroke="#c44" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-2" data-y="-2" cx="180" cy="460" r="10.5" fill="#45d" stroke="#45d" stroke-width="0.014285714285714285"/><circle data-type="circle" data-label="" data-x="-1.1999999999999997" data-y="2" cx="236" cy="180" r="10.5" fill="#45d" stroke="#45d" stroke-width="0.014285714285714285"/><g id="crosshair" style="display: none"><line id="crosshair-h" y1="0" y2="640" stroke="#666" stroke-width="0.5"/><line id="crosshair-v" x1="0" x2="640" stroke="#666" stroke-width="0.5"/><text id="coordinates" font-family="monospace" font-size="12" fill="#666"></text></g><script><![CDATA[
+              document.currentScript.parentElement.addEventListener('mousemove', (e) => {
+                const svg = e.currentTarget;
+                const rect = svg.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const crosshair = svg.getElementById('crosshair');
+                const h = svg.getElementById('crosshair-h');
+                const v = svg.getElementById('crosshair-v');
+                const coords = svg.getElementById('coordinates');
+                
+                crosshair.style.display = 'block';
+                h.setAttribute('x1', '0');
+                h.setAttribute('x2', '640');
+                h.setAttribute('y1', y);
+                h.setAttribute('y2', y);
+                v.setAttribute('x1', x);
+                v.setAttribute('x2', x);
+                v.setAttribute('y1', '0');
+                v.setAttribute('y2', '640');
+
+                // Calculate real coordinates using inverse transformation
+                const matrix = {"a":70,"c":0,"e":320,"b":0,"d":-70,"f":320};
+                // Manually invert and apply the affine transform
+                // Since we only use translate and scale, we can directly compute:
+                // x' = (x - tx) / sx
+                // y' = (y - ty) / sy
+                const sx = matrix.a;
+                const sy = matrix.d;
+                const tx = matrix.e; 
+                const ty = matrix.f;
+                const realPoint = {
+                  x: (x - tx) / sx,
+                  y: (y - ty) / sy // Flip y back since we used negative scale
+                }
+                
+                coords.textContent = `(${realPoint.x.toFixed(2)}, ${realPoint.y.toFixed(2)})`;
+                coords.setAttribute('x', (x + 5).toString());
+                coords.setAttribute('y', (y - 5).toString());
+              });
+              document.currentScript.parentElement.addEventListener('mouseleave', () => {
+                document.currentScript.parentElement.getElementById('crosshair').style.display = 'none';
+              });
+            ]]></script></svg>

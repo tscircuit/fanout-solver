@@ -43,6 +43,31 @@ function getKnownNetKeys(
   return keys
 }
 
+function recordTraceNets({
+  srj,
+  connectionNetKeys,
+  tokenNetKeys,
+}: {
+  srj: SimpleRouteJson
+  connectionNetKeys: ElectricalNetIdentity["connectionNetKeys"]
+  tokenNetKeys: Parameters<typeof getKnownNetKeys>[0]
+}): void {
+  for (const trace of srj.traces ?? []) {
+    const traceTokens = [
+      trace.connection_name,
+      trace.pcb_trace_id,
+      ...(trace.connectsTo ?? []),
+    ]
+    const knownNetKeys = getKnownNetKeys(tokenNetKeys, traceTokens)
+    if (knownNetKeys.size !== 1) continue
+    const netKey = [...knownNetKeys][0]!
+    connectionNetKeys.set(trace.connection_name, netKey)
+    for (const token of traceTokens) {
+      addTokenNet(tokenNetKeys, token, netKey)
+    }
+  }
+}
+
 function createElectricalNetIdentity(
   srj: SimpleRouteJson,
 ): ElectricalNetIdentity {
@@ -61,20 +86,7 @@ function createElectricalNetIdentity(
     }
   }
 
-  for (const trace of srj.traces ?? []) {
-    const traceTokens = [
-      trace.connection_name,
-      trace.pcb_trace_id,
-      ...(trace.connectsTo ?? []),
-    ]
-    const knownNetKeys = getKnownNetKeys(tokenNetKeys, traceTokens)
-    if (knownNetKeys.size !== 1) continue
-    const netKey = [...knownNetKeys][0]!
-    connectionNetKeys.set(trace.connection_name, netKey)
-    for (const token of traceTokens) {
-      addTokenNet(tokenNetKeys, token, netKey)
-    }
-  }
+  recordTraceNets({ srj, connectionNetKeys, tokenNetKeys })
 
   // Obstacle metadata often contains both a connection id and a lower-level
   // connectivity id. Propagate the known net across that metadata so another
@@ -91,6 +103,9 @@ function createElectricalNetIdentity(
     }
     if (!changed) break
   }
+
+  // A fixed trace may name a physical pad alias learned from the obstacles.
+  recordTraceNets({ srj, connectionNetKeys, tokenNetKeys })
 
   const parentByNetKey = new Map<string, string>()
   const findRoot = (netKey: string): string => {
@@ -149,8 +164,12 @@ export function connectionsShareElectricalNet(
   secondConnectionName: string,
 ): boolean {
   const identity = getElectricalNetIdentity(srj)
-  const firstNet = identity.connectionNetKeys.get(firstConnectionName)
-  const secondNet = identity.connectionNetKeys.get(secondConnectionName)
+  const firstNet =
+    identity.connectionNetKeys.get(firstConnectionName) ??
+    identity.tokenNetKeys.get(firstConnectionName)
+  const secondNet =
+    identity.connectionNetKeys.get(secondConnectionName) ??
+    identity.tokenNetKeys.get(secondConnectionName)
   return firstNet !== undefined && firstNet === secondNet
 }
 

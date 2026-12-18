@@ -22,6 +22,12 @@ export function routeRemainingPlaneBuses(
       bus,
       targetLayer: bus.termination.layer,
       acceptedPlans: plans,
+      // Earlier candidates reject contact with other same-net pads. Recheck
+      // their static clearance now that plane repair permits that contact.
+      staticClearanceCache: params.allowSameNetMerges
+        ? params.staticClearanceCache
+        : new Map(),
+      allowSameNetMerges: true,
       allowSameNetPlaneMerges: true,
     })
     if (!additions) continue

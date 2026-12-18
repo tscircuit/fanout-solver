@@ -1,3 +1,4 @@
+import { getFanoutPlaneTerminations } from "./route-bus/get-existing-plane-vias"
 import { routeRemainingPlaneBuses } from "./route-remaining-plane-buses"
 import { shouldUseSourceOriginRouting } from "./route-source-origin-buses"
 import { preparePeripheralSourceReservations } from "./prepare-peripheral-source-reservations"
@@ -6938,18 +6939,12 @@ export class FanoutSolver extends BaseSolver {
       ...(this.endpointCompletion
         ? { endpointCompletion: this.endpointCompletion.report }
         : {}),
-      planeTerminations: this.bestAttempt.plans.flatMap((plan) =>
-        plan.termination.type === "plane" && plan.via
-          ? [
-              {
-                busId: plan.busId,
-                connectionName: plan.connectionName,
-                layer: plan.termination.layer,
-                via: plan.via,
-              },
-            ]
-          : [],
-      ),
+      planeTerminations: getFanoutPlaneTerminations({
+        plans: this.bestAttempt.plans,
+        inputSrj: this.inputSrj,
+        routedSrj: finalSrj,
+        allowBlindAndBuriedVias: this.config.allowBlindAndBuriedVias,
+      }),
       busLayerAssignments: this.bestAttempt.summary.busLayerAssignments,
       busDirections: Object.fromEntries(
         this.bestAttempt.plans.map((plan) => [plan.busId, plan.direction]),

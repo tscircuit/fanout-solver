@@ -1,3 +1,4 @@
+import { dogboneClearsBoardOutline } from "./dogbone-clears-board-outline"
 import type { Obstacle } from "@tscircuit/capacity-autorouter"
 import {
   distance,
@@ -18,6 +19,9 @@ const EPSILON = 1e-9
 const DEFAULT_MAXIMUM_SEARCH_STATES = 100_000
 
 export interface DogboneViaSiteGeometryRules {
+  /** Board-world polygon in mm, including concave copper exclusions. */
+  boardOutline?: readonly Point2D[]
+  boardEdgeClearance?: number
   /** Expand boundary-pad domains to legal perimeter and farther midpoint sites. */
   allowNonAdjacentBoundarySites?: boolean
   viaDiameter: number
@@ -536,6 +540,16 @@ function getConnectionCandidates(params: {
       width: rules.traceWidth,
       layer: preparedConnection.sourceLayer,
     }
+    if (
+      !dogboneClearsBoardOutline({
+        sourceSegment,
+        viaPoint: point,
+        outline: rules.boardOutline,
+        viaDiameter: rules.viaDiameter,
+        boardEdgeClearance: rules.boardEdgeClearance,
+      })
+    )
+      continue
     if (
       !sourceSegmentClearsOtherObstacles({
         segment: sourceSegment,

@@ -1,6 +1,8 @@
+import { dogboneClearsBoardOutline } from "../dogbone-clears-board-outline"
 import type { CopperLayer } from "./types"
 import {
   distance,
+  obstacleIsCircular,
   distancePointToObstacle,
   distancePointToSegment,
   distanceSegmentToObstacle,
@@ -135,6 +137,38 @@ export function planIsStaticallyClear(params: {
     return false
   }
   const segments = getPlanSegments(plan)
+  const boardEdgeClearance =
+    (srj as SimpleRouteJson & { minBoardEdgeClearance?: number })
+      .minBoardEdgeClearance ?? 0
+  if (
+    srj.outline?.length &&
+    (segments.some(
+      (segment) =>
+        !dogboneClearsBoardOutline({
+          sourceSegment: segment,
+          viaPoint: segment.end,
+          outline: srj.outline,
+          viaDiameter: 0,
+          boardEdgeClearance,
+        }),
+    ) ||
+      getPlanVias(plan).some(
+        (via) =>
+          !dogboneClearsBoardOutline({
+            sourceSegment: {
+              start: via.center,
+              end: via.center,
+              width: 0,
+              layer: plan.sourceLayer,
+            },
+            viaPoint: via.center,
+            outline: srj.outline,
+            viaDiameter: via.diameter,
+            boardEdgeClearance,
+          }),
+      ))
+  )
+    return false
   let segmentResults:
     | [WeakMap<RoutedSegment, boolean>, WeakMap<RoutedSegment, boolean>]
     | undefined
@@ -238,6 +272,18 @@ export function planIsStaticallyClear(params: {
         allowSameNetMerges &&
         obstacleSharesElectricalNet(srj, obstacle, plan.connectionName)
       ) {
+        // A plated obstacle carries no hole size. Its copper diameter bounds
+        // that hole, so merged annuli still keep distinct drills separated.
+        if (
+          obstacleIsCircular(obstacle) &&
+          obstacle.layers.length > 1 &&
+          distance(via.center, obstacle.center) <
+            (via.holeDiameter + Math.min(obstacle.width, obstacle.height)) / 2 +
+              (srj.minViaHoleEdgeToViaHoleEdgeClearance ?? clearance) -
+              1e-9
+        ) {
+          return false
+        }
         continue
       }
       if (
@@ -263,6 +309,27 @@ export function planIsStaticallyClear(params: {
           traceCopper.connectionName,
         ))
     ) {
+      // Merged copper still consists of distinct physical drill holes.
+      for (const via of getPlanVias(plan)) {
+        for (const existingVia of traceCopper.vias) {
+          const separation = distance(via.center, existingVia.center)
+          const sameBarrel =
+            separation < 1e-9 &&
+            Math.abs(via.holeDiameter - existingVia.holeDiameter) < 1e-9 &&
+            Math.abs(via.diameter - existingVia.diameter) < 1e-9
+          if (sameBarrel) continue
+          if (
+            via.spanLayers.some((layer) =>
+              existingVia.spanLayers.includes(layer),
+            ) &&
+            separation <
+              (via.holeDiameter + existingVia.holeDiameter) / 2 +
+                (srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0) -
+                1e-9
+          )
+            return false
+        }
+      }
       continue
     }
     for (const segment of getPlanSegments(plan)) {

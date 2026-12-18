@@ -144,5 +144,12 @@ export function getPlaneSourceEscapePaths(
       }
     }
   }
-  return sourceEscapePaths
+  return sourceEscapePaths.filter((path) =>
+    path.slice(1).every((point, index) => {
+      const previous = path[index]!
+      const dx = Math.abs(point.x - previous.x)
+      const dy = Math.abs(point.y - previous.y)
+      return dx <= 1e-9 || dy <= 1e-9 || Math.abs(dx - dy) <= 1e-9
+    }),
+  )
 }
