@@ -6,7 +6,7 @@ import {
   distanceSegmentToObstacle,
   segmentsAreClear,
 } from "../geometry"
-import { getAllRoutedTraceCopper } from "../get-routed-trace-copper"
+import { getSuppliedTraceCopper } from "../get-routed-trace-copper"
 import {
   connectionsShareElectricalNet,
   obstacleSharesElectricalNet,
@@ -250,7 +250,7 @@ export function planIsStaticallyClear(params: {
     if (hasPlaneCopper && !touchesPlaneCopper) return false
   }
 
-  for (const traceCopper of getAllRoutedTraceCopper(
+  for (const traceCopper of getSuppliedTraceCopper(
     srj,
     allowBlindAndBuriedVias,
   )) {
