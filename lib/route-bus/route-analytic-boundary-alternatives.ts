@@ -7,6 +7,7 @@ import {
   getCornerSide,
   getLocalCornerSide,
 } from "./directions"
+import { keepFirstDistinctTracks } from "./keep-first-distinct-tracks"
 import { planIsClear } from "./plan-clearance"
 import {
   getLegacyPreferredTrack,
@@ -134,23 +135,17 @@ export function searchConnectionOrder(
       tracks.findIndex((candidate) => Math.abs(candidate - track) < 1e-9) ===
       index,
   )
-  const trackCandidates = preferredTracks
-    .flatMap((preferredTrack) =>
-      getTrackCandidates({
-        bus,
-        connection: preparedConnection,
-        preferredTrack,
-        traceWidth,
-        clearance,
-        includePadGapMidpoints: startAtSource,
-      }),
-    )
-    .filter(
-      (track, index, tracks) =>
-        tracks.findIndex(
-          (candidate) => Math.abs(candidate.value - track.value) < 1e-9,
-        ) === index,
-    )
+  const allTrackCandidates = preferredTracks.flatMap((preferredTrack) =>
+    getTrackCandidates({
+      bus,
+      connection: preparedConnection,
+      preferredTrack,
+      traceWidth,
+      clearance,
+      includePadGapMidpoints: startAtSource,
+    }),
+  )
+  const trackCandidates = keepFirstDistinctTracks(allTrackCandidates)
   for (let trackIndex = 0; trackIndex < trackCandidates.length; trackIndex++) {
     const track = trackCandidates[trackIndex]!
     const cacheKey = `boundary:${startAtSource}:${bus.busId}:${bus.direction}:${targetLayer}:${preparedConnection.connectionIndex}:${viaHandedness}:${trackIndex}:${bus.exitEdge ?? "legacy"}:${cornerLaneOffsets.exit}:${cornerLaneOffsets.localChannel}:${cornerLaneOffsets.boundaryChannel}:${cornerBandTargetTrackOffset ?? 0}:${fixedBoundaryTracksByConnectionIndex?.get(preparedConnection.connectionIndex) ?? "default"}`
