@@ -6,6 +6,7 @@ import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
 import * as routedTraceCopper from "lib/get-routed-trace-copper"
 import * as planCopper from "lib/route-bus/plan-copper"
+import * as trackCandidates from "lib/route-bus/track-candidates"
 import type { FanoutSolverOptions } from "lib/types"
 
 test("failed DDR3 FPGA layer search repeats clearance work", async () => {
@@ -30,6 +31,11 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
     {
       label: "plan copper reads",
       spy: spyOn(planCopper, "getPlanSegments"),
+      count: 0,
+    },
+    {
+      label: "track candidate builds",
+      spy: spyOn(trackCandidates, "getTrackCandidates"),
       count: 0,
     },
   ]
