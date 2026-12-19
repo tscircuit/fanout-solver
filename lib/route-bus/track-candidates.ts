@@ -1,5 +1,6 @@
 import type { PreparedBus, PreparedConnection } from "../types"
 import { getConnectionRank, getDepthInRows } from "./connection-order"
+import { keepFirstDistinctTracks } from "./keep-first-distinct-tracks"
 import {
   busUsesCoordinatedWindingChannel,
   getCornerSide,
@@ -103,22 +104,18 @@ export function getTrackCandidates(params: {
     bus.direction,
   )
   const componentCenter = (coordinates[0]! + coordinates.at(-1)!) / 2
-  return tracks
-    .filter((track) => Math.abs(track.value - sourceTrack) <= maximumJog + 1e-9)
-    .filter(
-      (track, index, candidates) =>
-        candidates.findIndex(
-          (candidate) => Math.abs(candidate.value - track.value) < 1e-9,
-        ) === index,
-    )
-    .sort(
-      (a, b) =>
-        Math.abs(a.value - preferredTrack) -
-        Math.abs(b.value - preferredTrack) -
-        (Math.abs(a.value - componentCenter) -
-          Math.abs(b.value - componentCenter)) *
-          1e-3,
-    )
+  return keepFirstDistinctTracks(
+    tracks.filter(
+      (track) => Math.abs(track.value - sourceTrack) <= maximumJog + 1e-9,
+    ),
+  ).sort(
+    (a, b) =>
+      Math.abs(a.value - preferredTrack) -
+      Math.abs(b.value - preferredTrack) -
+      (Math.abs(a.value - componentCenter) -
+        Math.abs(b.value - componentCenter)) *
+        1e-3,
+  )
 }
 
 export function getPreferredTrack(params: {
