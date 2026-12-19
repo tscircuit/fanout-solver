@@ -1,4 +1,8 @@
 import { routeRemainingPlaneBuses } from "./route-remaining-plane-buses"
+import { GridEscapeSolver } from "./grid-escape/grid-escape-solver"
+import { canGridEscapeCompleteRequest } from "./can-grid-escape-complete-request"
+import { getGridEscapePlaneTerminations } from "./get-grid-escape-plane-terminations"
+import { validateRoutedCopperDrc } from "./validate-routed-copper-drc"
 import { shouldUseSourceOriginRouting } from "./route-source-origin-buses"
 import { preparePeripheralSourceReservations } from "./prepare-peripheral-source-reservations"
 import { routePeripheralBusesSteps } from "./route-peripheral-buses"
@@ -1074,6 +1078,13 @@ export class FanoutSolver extends BaseSolver {
   private readonly escapeLayersByBusId: Record<string, readonly string[]> = {}
   private readonly boundaryBuses: PreparedBus[]
   private readonly fixedPlaneAssignments: Readonly<Record<string, string>>
+  /**
+   * Plans the request when no layer assignment completes it: the grid escape
+   * plans every escape and plane via together over one field of via sites.
+   */
+  private gridEscape: GridEscapeSolver | null = null
+  /** Why no layer assignment completed the request. */
+  private assignmentError: string | null = null
   private readonly evaluatedAssignmentKeys = new Set<string>()
   private readonly queuedAssignmentKeys = new Set<string>()
   private readonly assignmentRepairDepthByKey = new Map<string, number>()
@@ -6717,18 +6728,98 @@ export class FanoutSolver extends BaseSolver {
       this.solved = true
       return
     }
-    this.failed = true
     const validationMessage =
       this.lengthMatchingFailure?.message ??
       this.bestAttempt?.summary.validationIssues?.[0]?.message
-    this.error = validationMessage
+    this.assignmentError = validationMessage
       ? `FanoutSolver: ${validationMessage}`
       : this.bestAttempt
         ? `FanoutSolver: best layer assignment routed ${this.bestAttempt.summary.routedConnectionCount}/${this.inputSrj.connections.length} connections`
         : "FanoutSolver: no layer assignment could be evaluated"
+    const buses = this.options.buses ?? this.inputSrj.buses ?? []
+    if (!canGridEscapeCompleteRequest(this.inputSrj, buses)) {
+      this.error = this.assignmentError
+      this.failed = true
+      return
+    }
+    this.gridEscape = new GridEscapeSolver(this.inputSrj, {
+      escapeLayers: this.config.escapeLayers,
+      buses,
+    })
+    this.MAX_ITERATIONS = this.iterations + this.gridEscape.MAX_ITERATIONS + 1
+  }
+
+  /**
+   * Steps the grid escape. Its plan is the fanout only when it completes
+   * every connection and its copper passes the routed-copper DRC; otherwise
+   * the request fails as no layer assignment completed it.
+   */
+  private stepGridEscape(gridEscape: GridEscapeSolver): void {
+    this.activeSubSolver = gridEscape
+    gridEscape.step()
+    if (!gridEscape.solved && !gridEscape.failed) return
+    if (gridEscape.solved && this.gridEscapePlanIsComplete(gridEscape)) {
+      this.solved = true
+      return
+    }
+    // The failure is the layer assignment's, so it shows that search.
+    this.activeSubSolver = null
+    this.error = this.assignmentError
+    this.failed = true
+  }
+
+  private gridEscapePlanIsComplete(gridEscape: GridEscapeSolver): boolean {
+    const output = gridEscape.getOutput()
+    if (output.simpleRouteJson.connections.length > 0) return false
+    return validateRoutedCopperDrc({
+      inputSrj: this.inputSrj,
+      routedSrj: {
+        ...this.inputSrj,
+        connections: [],
+        traces: output.fanoutTraces,
+      },
+      clearance: this.config.clearance,
+      allowBlindAndBuriedVias: this.config.allowBlindAndBuriedVias,
+    }).valid
+  }
+
+  private getGridEscapeOutput(
+    gridEscape: GridEscapeSolver,
+  ): FanoutSolverOutput {
+    const output = gridEscape.getOutput()
+    const connectionCount = this.inputSrj.connections.length
+    return {
+      simpleRouteJson: addViaLayerMetadataToSrj({
+        srj: output.simpleRouteJson,
+        layerNames: this.config.layerNames,
+        allowBlindAndBuriedVias: this.config.allowBlindAndBuriedVias,
+      }),
+      fanoutTraces: output.fanoutTraces,
+      completionTraces: [],
+      planeTerminations: getGridEscapePlaneTerminations({
+        buses: this.preparedBuses,
+        fanoutTraces: output.fanoutTraces,
+        layerNames: this.config.layerNames,
+        viaDiameter: this.config.viaDiameter,
+        viaHoleDiameter: this.config.viaHoleDiameter,
+      }),
+      busLayerAssignments: this.fixedPlaneAssignments,
+      busDirections: {},
+      attempts: [...this.attempts],
+      validation: {
+        valid: true,
+        checkedConnectionCount: connectionCount,
+        brokenOutConnectionCount: connectionCount,
+        issues: [],
+      },
+    }
   }
 
   override _step(): void {
+    if (this.gridEscape) {
+      this.stepGridEscape(this.gridEscape)
+      return
+    }
     if (this.activeOperation) {
       this.stepActiveOperation()
       return
@@ -6898,6 +6989,8 @@ export class FanoutSolver extends BaseSolver {
   }
 
   override getOutput(): FanoutSolverOutput {
+    if (this.solved && this.gridEscape)
+      return this.getGridEscapeOutput(this.gridEscape)
     if (!this.solved || !this.bestAttempt) {
       throw new Error(
         "FanoutSolver: getOutput() called before a complete fanout was solved",
