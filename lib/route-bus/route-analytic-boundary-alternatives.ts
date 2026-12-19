@@ -7,6 +7,7 @@ import {
   getCornerSide,
   getLocalCornerSide,
 } from "./directions"
+import { getStaticallyRejectedIndexes } from "./get-statically-rejected-indexes"
 import { keepFirstDistinctTracks } from "./keep-first-distinct-tracks"
 import { planIsClear } from "./plan-clearance"
 import {
@@ -185,10 +186,19 @@ export function searchConnectionOrder(
     preparedConnection,
     startAtSource,
   })
+  // The track index comes last, so every track of this visit shares the rest.
+  const tracksCacheKey = `boundary:${startAtSource}:${bus.busId}:${bus.direction}:${targetLayer}:${preparedConnection.connectionIndex}:${viaHandedness}:${bus.exitEdge ?? "legacy"}:${cornerLaneOffsets.exit}:${cornerLaneOffsets.localChannel}:${cornerLaneOffsets.boundaryChannel}:${cornerBandTargetTrackOffset ?? 0}:${fixedBoundaryTracksByConnectionIndex?.get(preparedConnection.connectionIndex) ?? "default"}`
+  const rejectedTracks =
+    staticClearanceCache &&
+    getStaticallyRejectedIndexes(staticClearanceCache, tracksCacheKey)
   for (let trackIndex = 0; trackIndex < trackCandidates.length; trackIndex++) {
+    if (rejectedTracks?.[trackIndex]) continue
     const track = trackCandidates[trackIndex]!
-    const cacheKey = `boundary:${startAtSource}:${bus.busId}:${bus.direction}:${targetLayer}:${preparedConnection.connectionIndex}:${viaHandedness}:${trackIndex}:${bus.exitEdge ?? "legacy"}:${cornerLaneOffsets.exit}:${cornerLaneOffsets.localChannel}:${cornerLaneOffsets.boundaryChannel}:${cornerBandTargetTrackOffset ?? 0}:${fixedBoundaryTracksByConnectionIndex?.get(preparedConnection.connectionIndex) ?? "default"}`
-    if (staticClearanceCache?.get(cacheKey) === false) continue
+    const cacheKey = `${tracksCacheKey}:${trackIndex}`
+    if (staticClearanceCache?.get(cacheKey) === false) {
+      if (rejectedTracks) rejectedTracks[trackIndex] = true
+      continue
+    }
     const plan = buildPlan({
       preparedConnection,
       bus,
