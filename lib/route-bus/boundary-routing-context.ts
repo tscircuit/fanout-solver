@@ -100,6 +100,8 @@ export function createBoundaryRoutingContext(
 
   const alternatives: FanoutRoutePlan[][] = []
   const seenAlternativeKeys = new Set<string>()
+  const trackCandidatesByConnection: RouteBusBoundaryContext["trackCandidatesByConnection"] =
+    new Map()
   const cornerLaneOffsets = getCornerLaneOffsets(bus, acceptedPlans)
   if (cornerExitLaneOffset !== undefined) {
     cornerLaneOffsets.exit = cornerExitLaneOffset
@@ -127,6 +129,7 @@ export function createBoundaryRoutingContext(
     cornerLaneOffsets,
     alternatives,
     seenAlternativeKeys,
+    trackCandidatesByConnection,
     maxAlternatives,
     includeVisualization,
   }
