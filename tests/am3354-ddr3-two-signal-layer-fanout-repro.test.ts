@@ -64,7 +64,10 @@ test("breaks out the AM3354 DDR3 balls on two signal layers", async () => {
   // Every signal ends on the shared boundary edge facing the memory.
   const boundaryX = solverOptions.sharedBoundary!.minX
   for (const trace of output.fanoutTraces) {
-    const exit = trace.route.at(-1)!
+    const exit = trace.route.at(-1)
+    if (exit?.route_type !== "wire") {
+      throw new Error("Expected the fanout trace to end with a wire point")
+    }
     expect(exit.x).toBeCloseTo(boundaryX, 6)
   }
   // The inner layers stay free of signal copper.
