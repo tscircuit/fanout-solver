@@ -5,6 +5,7 @@ import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
 import * as routedTraceCopper from "lib/get-routed-trace-copper"
+import type { RouteBusStaticClearanceCache } from "lib/route-bus"
 import * as planCopper from "lib/route-bus/plan-copper"
 import * as trackCandidates from "lib/route-bus/track-candidates"
 import type { FanoutSolverOptions } from "lib/types"
@@ -21,6 +22,10 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
     ).toString(),
   ) as [SimpleRouteJson, FanoutSolverOptions]
   const solver = new FanoutSolver(input, options)
+  const clearanceCache = Reflect.get(
+    solver,
+    "routeStaticClearanceCache",
+  ) as RouteBusStaticClearanceCache
   // Spies keep every result, so counts are read and cleared after each step.
   const workCounters = [
     {
@@ -36,6 +41,11 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
     {
       label: "track candidate builds",
       spy: spyOn(trackCandidates, "getTrackCandidates"),
+      count: 0,
+    },
+    {
+      label: "clearance lookups",
+      spy: spyOn(clearanceCache, "get"),
       count: 0,
     },
   ]
