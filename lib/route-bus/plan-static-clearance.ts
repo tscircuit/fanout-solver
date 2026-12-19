@@ -6,7 +6,6 @@ import {
   distanceSegmentToObstacle,
   segmentsAreClear,
 } from "../geometry"
-import { getCopperReach } from "../get-copper-reach"
 import { getReachGap } from "../get-reach-gap"
 import {
   getRoutedTraceCopperReach,
@@ -24,6 +23,7 @@ import {
   pointIsInsideBounds,
 } from "./directions"
 import {
+  getPlanCopperReach,
   getPlanSegments,
   getPlanVias,
   viaFitsInsidePlanSourcePad,
@@ -255,7 +255,7 @@ export function planIsStaticallyClear(params: {
     if (hasPlaneCopper && !touchesPlaneCopper) return false
   }
 
-  const planReach = getCopperReach(getPlanSegments(plan), getPlanVias(plan))
+  const planReach = getPlanCopperReach(plan)
   // A plan without copper has nothing to check against the supplied traces.
   if (!planReach) return true
   for (const traceCopper of getSuppliedTraceCopper(
