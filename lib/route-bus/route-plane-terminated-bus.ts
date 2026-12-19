@@ -11,6 +11,7 @@ import {
 } from "./directions"
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
 import { getPlaneSourceEscapePaths } from "./get-plane-source-escape-paths"
+import { getStaticallyRejectedIndexes } from "./get-statically-rejected-indexes"
 import { planIsClear } from "./plan-clearance"
 import { PlanReachList } from "./plan-reach-list"
 import {
@@ -290,6 +291,21 @@ export function routePlaneTerminatedBus(
             { preparedConnection, viaHandedness },
             { ...params, bus: directionalBus },
           )
+          const endpointViaCandidates = getPlaneEndpointViaCandidates({
+            preparedConnection,
+            bus: directionalBus,
+            viaDiameter,
+            clearance,
+          })
+          // A source path is rejected once its base plan and every endpoint
+          // variant are. The key fixes the connection and bus direction, which
+          // fix the variants.
+          const rejectedSourcePaths =
+            staticClearanceCache &&
+            getStaticallyRejectedIndexes(
+              staticClearanceCache,
+              sourcePathsCacheKey,
+            )
           // Accepted and candidate plans stay fixed while this connection is tried.
           const otherPlans = new PlanReachList([
             ...acceptedPlans,
@@ -301,12 +317,7 @@ export function routePlaneTerminatedBus(
             pathIndex,
             sourceEscapePath,
           ] of sourceEscapePaths.entries()) {
-            const endpointViaCandidates = getPlaneEndpointViaCandidates({
-              preparedConnection,
-              bus: directionalBus,
-              viaDiameter,
-              clearance,
-            })
+            if (rejectedSourcePaths?.[pathIndex]) continue
             const cacheKeyPrefix = `${sourcePathsCacheKey}:${pathIndex}`
             // The base plan follows every endpoint variant in the cache order.
             const basePlanIndex = endpointViaCandidates.length
@@ -321,7 +332,10 @@ export function routePlaneTerminatedBus(
                   staticClearanceCache?.get(endpointPlanCacheKey) === false
                 return endpointPlanIsStaticallyRejected
               })
-            if (allVariantsAreStaticallyRejected) continue
+            if (allVariantsAreStaticallyRejected) {
+              if (rejectedSourcePaths) rejectedSourcePaths[pathIndex] = true
+              continue
+            }
             allSourcePathsAreStaticallyRejected = false
             const basePlan = buildPlan({
               preparedConnection,
