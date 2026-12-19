@@ -3,7 +3,8 @@ import type {
   SimplifiedPcbTrace,
 } from "@tscircuit/capacity-autorouter"
 import { getCopperLayerNames, getRouteViaSpanLayers } from "./layer-names"
-import type { Point2D, RoutedSegment } from "./types"
+import { getCopperReach } from "./get-copper-reach"
+import type { Bounds, Point2D, RoutedSegment } from "./types"
 
 export interface RoutedTraceVia {
   center: Point2D
@@ -110,6 +111,24 @@ export function getSuppliedTraceCopper(
     cached.byViaRule.set(allowBlindAndBuriedVias, copper)
   }
   return copper
+}
+
+const traceCopperReachCache = new WeakMap<
+  RoutedTraceCopper,
+  Bounds | undefined
+>()
+
+/** The reach of one trace's copper, computed on its first read. */
+export function getRoutedTraceCopperReach(
+  copper: RoutedTraceCopper,
+): Bounds | undefined {
+  if (!traceCopperReachCache.has(copper)) {
+    traceCopperReachCache.set(
+      copper,
+      getCopperReach(copper.segments, copper.vias),
+    )
+  }
+  return traceCopperReachCache.get(copper)
 }
 
 export function getAllRoutedTraceCopper(
