@@ -12,6 +12,7 @@ import {
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
 import { getPlaneSourceEscapePaths } from "./get-plane-source-escape-paths"
 import { planIsClear } from "./plan-clearance"
+import { PlanReachList } from "./plan-reach-list"
 import {
   addPlaneEndpointTerminal,
   getPlaneEndpointViaCandidates,
@@ -289,6 +290,11 @@ export function routePlaneTerminatedBus(
             { preparedConnection, viaHandedness },
             { ...params, bus: directionalBus },
           )
+          // Accepted and candidate plans stay fixed while this connection is tried.
+          const otherPlans = new PlanReachList([
+            ...acceptedPlans,
+            ...candidatePlans,
+          ])
           let allSourcePathsAreStaticallyRejected = true
           let plan: FanoutRoutePlan | undefined
           for (const [
@@ -360,7 +366,7 @@ export function routePlaneTerminatedBus(
                 isClear: (candidatePlan, candidateIndex) =>
                   planIsClear({
                     plan: candidatePlan,
-                    otherPlans: [...acceptedPlans, ...candidatePlans],
+                    otherPlans,
                     staticClearanceCache,
                     blockingBusCounts,
                     cacheKey: `${cacheKeyPrefix}:${candidateIndex}`,
