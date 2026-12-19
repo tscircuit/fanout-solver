@@ -9,6 +9,7 @@ import type {
   PreparedConnection,
 } from "../types"
 import type { getCornerLaneOffsets } from "./boundary-tracks"
+import type { TrackCandidate } from "./track-candidates"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 
 export type RouteBusStaticClearanceCache = Map<PlanClearanceKey, boolean>
@@ -138,6 +139,11 @@ export interface RouteBusBoundaryContext extends RouteBusParams {
   viaHandednesses: readonly ViaHandedness[]
   alternatives: FanoutRoutePlan[][]
   seenAlternativeKeys: Set<string>
+  /** Track candidates built so far, by connection and by whether the search starts at the source. */
+  trackCandidatesByConnection: Map<
+    PreparedConnection,
+    Map<boolean, TrackCandidate[]>
+  >
   cornerLaneOffsets: ReturnType<typeof getCornerLaneOffsets>
 }
 

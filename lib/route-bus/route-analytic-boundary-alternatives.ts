@@ -13,8 +13,76 @@ import {
   getLegacyPreferredTrack,
   getPreferredTrack,
   getTrackCandidates,
+  type TrackCandidate,
 } from "./track-candidates"
 import type { RouteBusBoundaryContext, ViaHandedness } from "./types"
+
+/**
+ * A connection's track candidates depend only on the connection, the end the
+ * search starts from and the context, which does not change while its search
+ * runs. They are built on the first visit and reused by every later one.
+ */
+function getSearchTrackCandidates({
+  context,
+  preparedConnection,
+  startAtSource,
+}: {
+  context: RouteBusBoundaryContext
+  preparedConnection: PreparedConnection
+  startAtSource: boolean
+}): TrackCandidate[] {
+  const { trackCandidatesByConnection } = context
+  let byStart = trackCandidatesByConnection.get(preparedConnection)
+  if (!byStart) {
+    byStart = new Map()
+    trackCandidatesByConnection.set(preparedConnection, byStart)
+  }
+  const cached = byStart.get(startAtSource)
+  if (cached) return cached
+  const {
+    bus,
+    targetUsesVia,
+    interstitialEscape,
+    compactBusTracks,
+    traceWidth,
+    viaDiameter,
+    clearance,
+  } = context
+  const preferredTracks = [
+    getPreferredTrack({
+      bus,
+      connection: preparedConnection,
+      traceWidth,
+    }),
+    getLegacyPreferredTrack({
+      bus,
+      connection: preparedConnection,
+      targetUsesVia,
+      interstitialEscape,
+      compactBusTracks,
+      traceWidth,
+      viaDiameter,
+      clearance,
+    }),
+  ].filter(
+    (track, index, tracks) =>
+      tracks.findIndex((candidate) => Math.abs(candidate - track) < 1e-9) ===
+      index,
+  )
+  const allTrackCandidates = preferredTracks.flatMap((preferredTrack) =>
+    getTrackCandidates({
+      bus,
+      connection: preparedConnection,
+      preferredTrack,
+      traceWidth,
+      clearance,
+      includePadGapMidpoints: startAtSource,
+    }),
+  )
+  const trackCandidates = keepFirstDistinctTracks(allTrackCandidates)
+  byStart.set(startAtSource, trackCandidates)
+  return trackCandidates
+}
 
 const searchConnectionOrders = (
   context: RouteBusBoundaryContext,
@@ -91,7 +159,6 @@ export function searchConnectionOrder(
     viaDiameter,
     viaHoleDiameter,
     clearance,
-    compactBusTracks,
     staticClearanceCache,
     blockingBusCounts,
     allowBlindAndBuriedVias,
@@ -99,7 +166,6 @@ export function searchConnectionOrder(
     fixedBoundaryTracksByConnectionIndex,
     cornerBandTargetTrackOffset,
     exitAxis,
-    targetUsesVia,
     interstitialEscape,
     cornerLaneOffsets,
     alternatives,
@@ -114,38 +180,11 @@ export function searchConnectionOrder(
 
   const preparedConnection = connectionOrder[connectionIndex]!
   const connectionRank = getConnectionRank(bus, preparedConnection)
-  const preferredTracks = [
-    getPreferredTrack({
-      bus,
-      connection: preparedConnection,
-      traceWidth,
-    }),
-    getLegacyPreferredTrack({
-      bus,
-      connection: preparedConnection,
-      targetUsesVia,
-      interstitialEscape,
-      compactBusTracks,
-      traceWidth,
-      viaDiameter,
-      clearance,
-    }),
-  ].filter(
-    (track, index, tracks) =>
-      tracks.findIndex((candidate) => Math.abs(candidate - track) < 1e-9) ===
-      index,
-  )
-  const allTrackCandidates = preferredTracks.flatMap((preferredTrack) =>
-    getTrackCandidates({
-      bus,
-      connection: preparedConnection,
-      preferredTrack,
-      traceWidth,
-      clearance,
-      includePadGapMidpoints: startAtSource,
-    }),
-  )
-  const trackCandidates = keepFirstDistinctTracks(allTrackCandidates)
+  const trackCandidates = getSearchTrackCandidates({
+    context,
+    preparedConnection,
+    startAtSource,
+  })
   for (let trackIndex = 0; trackIndex < trackCandidates.length; trackIndex++) {
     const track = trackCandidates[trackIndex]!
     const cacheKey = `boundary:${startAtSource}:${bus.busId}:${bus.direction}:${targetLayer}:${preparedConnection.connectionIndex}:${viaHandedness}:${trackIndex}:${bus.exitEdge ?? "legacy"}:${cornerLaneOffsets.exit}:${cornerLaneOffsets.localChannel}:${cornerLaneOffsets.boundaryChannel}:${cornerBandTargetTrackOffset ?? 0}:${fixedBoundaryTracksByConnectionIndex?.get(preparedConnection.connectionIndex) ?? "default"}`
