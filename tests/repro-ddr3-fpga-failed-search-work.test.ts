@@ -5,6 +5,7 @@ import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
 import * as routedTraceCopper from "lib/get-routed-trace-copper"
+import * as planCopper from "lib/route-bus/plan-copper"
 import type { FanoutSolverOptions } from "lib/types"
 
 test("failed DDR3 FPGA layer search repeats clearance work", async () => {
@@ -24,6 +25,11 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
     {
       label: "supplied trace copper extractions",
       spy: spyOn(routedTraceCopper, "getAllRoutedTraceCopper"),
+      count: 0,
+    },
+    {
+      label: "plan copper reads",
+      spy: spyOn(planCopper, "getPlanSegments"),
       count: 0,
     },
   ]
