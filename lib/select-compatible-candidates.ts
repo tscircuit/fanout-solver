@@ -13,6 +13,14 @@ export function selectCompatibleCandidates<T>(params: {
   emptyDomainIndices: number[]
   conflictDomainIndices: number[]
 } {
+  if (params.candidateSets.length === 0) {
+    return {
+      selection: [],
+      searchStates: 0,
+      emptyDomainIndices: [],
+      conflictDomainIndices: [],
+    }
+  }
   const candidates = params.candidateSets.flat()
   const count = candidates.length
   const compatibility = new Uint8Array(count * count)

@@ -62,10 +62,10 @@ export function getRouteViaSpanLayers(params: {
     allowBlindAndBuriedVias,
   })
   if (!layers) return configuredSpan
+  const logicalSpan = getLayerSpan(fromLayer, toLayer, layerNames)
   if (
     layers.length === 0 ||
-    !layers.includes(fromLayer) ||
-    !layers.includes(toLayer) ||
+    logicalSpan.some((layer) => !layers.includes(layer)) ||
     layers.some((layer) => !layerNames.includes(layer))
   ) {
     throw new Error(
@@ -99,8 +99,10 @@ export function generateLayerAssignments(params: {
     )
   }
 
-  const availableLayersByBus = busIds.map(
-    (busId) => layersByBusId?.[busId] ?? layers,
+  const availableLayersByBus = busIds.map((busId) =>
+    layersByBusId && Object.hasOwn(layersByBusId, busId)
+      ? layersByBusId[busId]!
+      : layers,
   )
   const busWithoutLayersIndex = availableLayersByBus.findIndex(
     (availableLayers) => availableLayers.length === 0,
