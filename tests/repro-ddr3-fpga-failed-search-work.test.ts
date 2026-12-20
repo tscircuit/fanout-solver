@@ -49,7 +49,12 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
       count: 0,
     },
   ]
-  while (!solver.solved && !solver.failed) {
+  // The layer search ends where the request goes to the grid escape.
+  while (
+    !solver.solved &&
+    !solver.failed &&
+    Reflect.get(solver, "gridEscape") === null
+  ) {
     solver.step()
     for (const counter of workCounters) {
       counter.count += counter.spy.mock.calls.length
@@ -60,7 +65,9 @@ test("failed DDR3 FPGA layer search repeats clearance work", async () => {
   const workLines = workCounters.map(
     (counter) => `${counter.count} ${counter.label}`,
   )
-  expect(solver.failed).toBe(true)
+  expect(Reflect.get(solver, "assignmentError")).toBe(
+    "FanoutSolver: best layer assignment routed 24/26 connections",
+  )
   const bestAttempt = Reflect.get(solver, "bestAttempt") as {
     summary: { routedConnectionCount: number }
   }
