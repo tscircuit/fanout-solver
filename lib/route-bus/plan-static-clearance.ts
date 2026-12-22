@@ -1,3 +1,4 @@
+import { RouteSegmentSpatialIndex } from "../route-segment-spatial-index"
 import type { CopperLayer } from "./types"
 import {
   distance,
@@ -6,7 +7,10 @@ import {
   distanceSegmentToObstacle,
   segmentsAreClear,
 } from "../geometry"
-import { getAllRoutedTraceCopper } from "../get-routed-trace-copper"
+import {
+  getAllRoutedTraceCopper,
+  type RoutedTraceCopper,
+} from "../get-routed-trace-copper"
 import {
   connectionsShareElectricalNet,
   obstacleSharesElectricalNet,
@@ -25,6 +29,32 @@ import {
 } from "./plan-copper"
 import type { Obstacle, SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getBoundsFromPoints } from "@tscircuit/math-utils"
+
+interface IndexedTraceCopper extends RoutedTraceCopper {
+  index: RouteSegmentSpatialIndex
+}
+
+// A static clearance pass evaluates many candidates against the same
+// immutable input traces. Blind and through drills span different layers.
+const blind = new WeakMap<SimpleRouteJson, IndexedTraceCopper[]>()
+const through = new WeakMap<SimpleRouteJson, IndexedTraceCopper[]>()
+
+function getStaticCopper(
+  srj: SimpleRouteJson,
+  allowBlindAndBuriedVias: boolean,
+): IndexedTraceCopper[] {
+  const cache = allowBlindAndBuriedVias ? blind : through
+  const cached = cache.get(srj)
+  if (cached) return cached
+  const indexed = getAllRoutedTraceCopper(srj, allowBlindAndBuriedVias).map(
+    (copper) => ({
+      ...copper,
+      index: new RouteSegmentSpatialIndex(copper.segments),
+    }),
+  )
+  cache.set(srj, indexed)
+  return indexed
+}
 
 export function segmentIsClearOfObstacles(params: {
   segment: RoutedSegment
@@ -250,10 +280,7 @@ export function planIsStaticallyClear(params: {
     if (hasPlaneCopper && !touchesPlaneCopper) return false
   }
 
-  for (const traceCopper of getAllRoutedTraceCopper(
-    srj,
-    allowBlindAndBuriedVias,
-  )) {
+  for (const traceCopper of getStaticCopper(srj, allowBlindAndBuriedVias)) {
     if (
       plan.connectionName === traceCopper.connectionName ||
       (allowSameNetMerges &&
@@ -265,8 +292,9 @@ export function planIsStaticallyClear(params: {
     ) {
       continue
     }
-    for (const segment of getPlanSegments(plan)) {
-      for (const existingSegment of traceCopper.segments) {
+    const { index } = traceCopper
+    for (const segment of segments) {
+      for (const existingSegment of index.querySegment(segment, clearance)) {
         if (!segmentsAreClear(segment, existingSegment, clearance)) {
           return false
         }
@@ -286,7 +314,7 @@ export function planIsStaticallyClear(params: {
       }
     }
     for (const via of getPlanVias(plan)) {
-      for (const existingSegment of traceCopper.segments) {
+      for (const existingSegment of index.queryVia(via, clearance)) {
         if (
           via.spanLayers.includes(existingSegment.layer) &&
           distancePointToSegment(
