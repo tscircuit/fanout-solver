@@ -29,7 +29,8 @@ export function getPlaneViaReuseAlternative(
         directionSign(direction) *
         (getAxis(via.center, direction) -
           getAxis(connection.sourcePoint, direction))
-      if (forwardDistance < -1e-9) continue
+      // A stranded drop has no existing exit direction to preserve.
+      if (originalPlan && forwardDistance < -1e-9) continue
       for (const path of getStraightOr45ConnectorVariants(
         connection.sourcePoint,
         via.center,
