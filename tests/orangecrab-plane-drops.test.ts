@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getSvgFromGraphicsObject } from "graphics-debug"
 import { FanoutSolver } from "lib/fanout-solver"
-import type { AssignmentAttempt, FanoutSolverOptions } from "lib/types"
+import type { FanoutSolverOptions } from "lib/types"
 import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 import { readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
@@ -21,9 +21,13 @@ test("OrangeCrab ground drops with a bus width above the board default", async (
   const solver = new FanoutSolver(input, options)
   solver.solve()
 
-  const attempt = Reflect.get(solver, "bestAttempt") as AssignmentAttempt
-  const fanoutTraces = attempt.plans.map((plan) => plan.trace)
-  expect(fanoutTraces).toHaveLength(4)
+  expect(solver.solved).toBe(true)
+  const { fanoutTraces } = solver.getOutput()
+  expect(fanoutTraces).toHaveLength(input.connections.length)
+  const wires = fanoutTraces
+    .flatMap((trace) => trace.route)
+    .filter((point) => point.route_type === "wire")
+  expect(new Set(wires.map((wire) => wire.width))).toEqual(new Set([0.089]))
 
   const graphics = visualizeSimpleRouteJson({
     ...input,

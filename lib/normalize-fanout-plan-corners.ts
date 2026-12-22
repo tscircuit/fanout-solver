@@ -196,9 +196,10 @@ export function normalizeFanoutPlanTargetPath(
   others: readonly FanoutRoutePlan[],
   bus: PreparedBus,
   removeReversingCorners = false,
-  chamfer = params.traceWidth / 4,
+  chamfer?: number,
 ): FanoutRoutePlan | null {
-  const { inputSrj, layerNames, traceWidth, clearance } = params
+  const { inputSrj, layerNames, clearance } = params
+  const traceWidth = bus.traceWidth ?? params.traceWidth
   const firstVia = plan.trace.route.findIndex((p) => p.route_type === "via")
   if (firstVia < 0) return null
   const points = plan.trace.route
@@ -241,7 +242,7 @@ export function normalizeFanoutPlanTargetPath(
   ]
   const normalized = normalizeLayeredPath({
     points,
-    chamfer,
+    chamfer: chamfer ?? traceWidth / 4,
     repairReversingDiagonalCorners: true,
     segmentIsClear: (a, b) => {
       const segment = {
@@ -378,22 +379,21 @@ function respectsBoundary(plan: FanoutRoutePlan, bus: PreparedBus): boolean {
 }
 
 /** Repair a source prefix without moving its first via or subsequent copper. */
-function normalizePlaneSourcePath(
+function repairSourceCorners(
   params: FinalFanoutPlanNormalizationParams,
   plan: FanoutRoutePlan,
   others: readonly FanoutRoutePlan[],
   bus: PreparedBus,
-  signalSource = false,
 ): FanoutRoutePlan | null {
+  const isPlaneDrop = plan.termination.type === "plane"
   const sourceCount = plan.sourceEscapeSegmentCount ?? 1
   if (
-    plan.termination.type !== (signalSource ? "boundary" : "plane") ||
     !plan.via ||
-    (!signalSource && plan.additionalVias?.length) ||
+    (isPlaneDrop && plan.additionalVias?.length) ||
     plan.planeEndpointTrace ||
     plan.planeEndpointSegments?.length ||
     plan.planeEndpointVia ||
-    (!signalSource && plan.segments.length !== sourceCount)
+    (isPlaneDrop && plan.segments.length !== sourceCount)
   )
     return null
   const sourceSegments = plan.segments.slice(0, sourceCount)
@@ -410,12 +410,13 @@ function normalizePlaneSourcePath(
   if (!source?.sourceObstacle) return null
   const firstVia = plan.trace.route.findIndex((p) => p.route_type === "via")
   if (firstVia < 1) return null
-  const { inputSrj, traceWidth, clearance, layerNames } = params
+  const { inputSrj, clearance, layerNames } = params
+  const traceWidth = bus.traceWidth ?? params.traceWidth
   // Plane drops are already joined by their declared plane. Preserve the
   // routing stage's permission to reuse that net's existing copper, while
   // keeping signal branches and the plan's own returning arms separate.
   const sharesPlaneNet = (connectionName: string): boolean =>
-    plan.termination.type === "plane" &&
+    isPlaneDrop &&
     connectionsShareElectricalNet(inputSrj, plan.connectionName, connectionName)
   const blockingPlans = others.filter(
     (other) =>
@@ -602,15 +603,14 @@ export function normalizeFanoutPlanCorners(
           : !params.repairSignalSourceCorners
       )
         return null
-      const normalized = normalizePlaneSourcePath(
+      const repairedPlan = repairSourceCorners(
         params,
         plan,
         plans.filter((_, other) => other !== index),
         owner,
-        plan.termination.type === "boundary",
       )
-      if (!normalized) return null
-      plans[index] = normalized
+      if (!repairedPlan) return null
+      plans[index] = repairedPlan
       repairedSourceCorners = true
     }
   }
@@ -672,7 +672,7 @@ export function normalizeFanoutPlanCorners(
     // Try progressively smaller chamfers to preserve an already matched bus.
     // Sub-grid stubs can have less remaining length slack than the trace width.
     for (
-      let chamfer = params.traceWidth / 4;
+      let chamfer = (bus.traceWidth ?? params.traceWidth) / 4;
       chamfer >= 1e-6;
       chamfer = Math.max(1e-6, chamfer / 4)
     ) {
