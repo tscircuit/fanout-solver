@@ -6681,7 +6681,9 @@ export class FanoutSolver extends BaseSolver {
       srj: this.routingSrj,
       buses: this.preparedBuses,
       attempt: best,
-      staticClearanceCache: this.routeStaticClearanceCache,
+      // The retry can join existing plane copper. A rejected path from
+      // the stricter first pass must be checked under the new rule.
+      staticClearanceCache: new Map(),
     })
     if (attempt === best) return
     const complete = attempt.plans.length === this.inputSrj.connections.length

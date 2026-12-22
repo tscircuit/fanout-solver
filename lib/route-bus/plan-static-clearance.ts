@@ -137,6 +137,7 @@ export interface StaticPlanSegmentCache {
 }
 
 export function planIsStaticallyClear(params: {
+  allowSameNetPlaneMerges?: boolean
   segmentCache?: StaticPlanSegmentCache
   plan: FanoutRoutePlan
   srj: SimpleRouteJson
@@ -292,6 +293,16 @@ export function planIsStaticallyClear(params: {
     ) {
       continue
     }
+    // A through via can meet copper of its own plane on the opposite
+    // face. Keep obstacle and drill checks even when wires may merge.
+    const joinsPlane =
+      params.allowSameNetPlaneMerges &&
+      plan.termination.type === "plane" &&
+      connectionsShareElectricalNet(
+        srj,
+        plan.connectionName,
+        traceCopper.connectionName,
+      )
     const { index } = traceCopper
     for (const segment of segments) {
       for (const existingSegment of index.querySegment(segment, clearance)) {
@@ -315,6 +326,7 @@ export function planIsStaticallyClear(params: {
     }
     for (const via of getPlanVias(plan)) {
       for (const existingSegment of index.queryVia(via, clearance)) {
+        if (joinsPlane) continue
         if (
           via.spanLayers.includes(existingSegment.layer) &&
           distancePointToSegment(

@@ -61,6 +61,11 @@ function createElectricalNetIdentity(
     }
   }
 
+  // A finished drop can leave the active request. Retain its ID for the
+  // union below only when the pour explicitly names its connection.
+  const planeIds = new Set(
+    srj.obstacles.filter((o) => o.isCopperPour).flatMap((o) => o.connectedTo),
+  )
   for (const trace of srj.traces ?? []) {
     const traceTokens = [
       trace.connection_name,
@@ -68,6 +73,11 @@ function createElectricalNetIdentity(
       ...(trace.connectsTo ?? []),
     ]
     const knownNetKeys = getKnownNetKeys(tokenNetKeys, traceTokens)
+    if (!knownNetKeys.size && planeIds.has(trace.connection_name)) {
+      connectionNetKeys.set(trace.connection_name, trace.connection_name)
+      addTokenNet(tokenNetKeys, trace.connection_name, trace.connection_name)
+      continue
+    }
     if (knownNetKeys.size !== 1) continue
     const netKey = [...knownNetKeys][0]!
     connectionNetKeys.set(trace.connection_name, netKey)
