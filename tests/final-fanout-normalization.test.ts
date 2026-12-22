@@ -158,13 +158,19 @@ test("final tuning normalization chamfers a sub-grid corner while preserving sou
   expect(
     plans[0]!.segments[2]!.end.x - plans[0]!.segments[2]!.start.x,
   ).toBeCloseTo(0.00024, 8)
-  const normalized = normalizeFanoutPlanCorners({
+  const repairOptions = {
     ...rules,
     inputSrj,
     preparedBuses,
     plans,
     layerNames,
-  })!
+  }
+  const normalized = normalizeFanoutPlanCorners(repairOptions)!
+  // The prepared buses already specify their width. A different board
+  // default must not change the target-side chamfer or its clearance.
+  expect(
+    normalizeFanoutPlanCorners({ ...repairOptions, traceWidth: 0.1 }),
+  ).toEqual(normalized)
   expect(normalized).not.toBeNull()
   expect(normalized).toHaveLength(3)
   expect(JSON.stringify({ inputSrj, preparedBuses, plans })).toBe(original)
