@@ -94,10 +94,14 @@ export function buildOutputSimpleRouteJson(params: {
       if (endpointViaObstacle) viaObstacles.push(endpointViaObstacle)
     }
   }
-  const planTraces = plans.flatMap((plan) => [
-    plan.trace,
-    ...(plan.planeEndpointTrace ? [plan.planeEndpointTrace] : []),
-  ])
+  const planTraces = plans.flatMap((plan) => {
+    const traces = [plan.trace]
+    if (plan.planeEndpointTrace) traces.push(plan.planeEndpointTrace)
+    // Plane connections are removed from the downstream request. Both a
+    // drop and a branch sharing its via are already complete copper.
+    if (plan.termination.type !== "plane") return traces
+    return traces.map((trace) => ({ ...trace, isFixed: true }))
+  })
   const coordinateRoutePoints = planTraces.flatMap((trace) =>
     trace.route.filter(
       (
