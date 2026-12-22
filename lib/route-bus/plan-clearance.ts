@@ -3,6 +3,7 @@ import { RouteSegmentSpatialIndex } from "../route-segment-spatial-index"
 import type { Bounds, FanoutRoutePlan } from "../types"
 import { getPlanSegments } from "./plan-copper"
 import { planIsClearOfPlans } from "./plan-mutual-clearance"
+import type { PlanReachList } from "./plan-reach-list"
 import {
   planIsStaticallyClear,
   type StaticPlanSegmentCache,
@@ -12,7 +13,7 @@ import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 
 export function planIsClear(params: {
   plan: FanoutRoutePlan
-  otherPlans: FanoutRoutePlan[]
+  otherPlans: readonly FanoutRoutePlan[] | PlanReachList
   staticClearanceCache?: RouteBusStaticClearanceCache
   blockingBusCounts?: Map<BusId, number>
   cacheKey: string

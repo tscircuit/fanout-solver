@@ -153,6 +153,23 @@ function getElectricalNetIdentity(srj: SimpleRouteJson): ElectricalNetIdentity {
   return identity
 }
 
+/** A retry can join supplied wire only on one of these connections. */
+export function getConnectionsWithSuppliedCopper(
+  srj: SimpleRouteJson,
+): Set<SimpleRouteConnection["name"]> {
+  const { connectionNetKeys } = getElectricalNetIdentity(srj)
+  const supplied = new Set<SimpleRouteConnection["name"]>()
+  for (const trace of srj.traces ?? []) {
+    const key = connectionNetKeys.get(trace.connection_name)
+    if (key) supplied.add(key)
+  }
+  const connections = new Set<SimpleRouteConnection["name"]>()
+  for (const [name, key] of connectionNetKeys) {
+    if (supplied.has(key)) connections.add(name)
+  }
+  return connections
+}
+
 export function connectionsShareElectricalNet(
   srj: SimpleRouteJson,
   firstConnectionName: string,

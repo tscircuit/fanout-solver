@@ -1,4 +1,9 @@
-import { routeBus, type RouteBusParams } from "./route-bus"
+import { getConnectionsWithSuppliedCopper } from "./net-identity"
+import {
+  routeBus,
+  type RouteBusParams,
+  type RouteBusStaticClearanceCache,
+} from "./route-bus"
 import { getPlanVias } from "./route-bus/plan-copper"
 import type { AssignmentAttempt, PreparedBus } from "./types"
 
@@ -10,6 +15,8 @@ export function routeRemainingPlaneBuses(
   },
 ): Omit<AssignmentAttempt, "outputSrj"> {
   const { buses, attempt } = params
+  const supplied = getConnectionsWithSuppliedCopper(params.srj)
+  const planeMergeCache: RouteBusStaticClearanceCache = new Map()
   const plans = [...attempt.plans]
   const failedBusIds = [...attempt.summary.failedBusIds]
   let addedRouteCost = 0
@@ -17,12 +24,20 @@ export function routeRemainingPlaneBuses(
     const bus = buses.find((candidate) => candidate.busId === busId)
     if (!bus) throw new Error(`Fanout bus "${busId}" is missing`)
     if (bus.termination.type !== "plane") continue
+    // Only a drop that can join a supplied wire needs to reconsider
+    // paths rejected by the first pass.
+    const canJoin = bus.connections.some(({ connection }) =>
+      supplied.has(connection.name),
+    )
     const additions = routeBus({
       ...params,
       bus,
       targetLayer: bus.termination.layer,
       acceptedPlans: plans,
       allowSameNetPlaneMerges: true,
+      staticClearanceCache: canJoin
+        ? planeMergeCache
+        : params.staticClearanceCache,
     })
     if (!additions) continue
     plans.push(...additions)

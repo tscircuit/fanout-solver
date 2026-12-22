@@ -1,4 +1,3 @@
-import { RouteSegmentSpatialIndex } from "../route-segment-spatial-index"
 import type { CopperLayer } from "./types"
 import {
   distance,
@@ -7,9 +6,10 @@ import {
   distanceSegmentToObstacle,
   segmentsAreClear,
 } from "../geometry"
+import { getReachGap } from "../get-reach-gap"
 import {
-  getAllRoutedTraceCopper,
-  type RoutedTraceCopper,
+  getRoutedTraceCopperReach,
+  getSuppliedTraceCopper,
 } from "../get-routed-trace-copper"
 import {
   connectionsShareElectricalNet,
@@ -23,38 +23,13 @@ import {
   pointIsInsideBounds,
 } from "./directions"
 import {
+  getPlanCopperReach,
   getPlanSegments,
   getPlanVias,
   viaFitsInsidePlanSourcePad,
 } from "./plan-copper"
 import type { Obstacle, SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 import { getBoundsFromPoints } from "@tscircuit/math-utils"
-
-interface IndexedTraceCopper extends RoutedTraceCopper {
-  index: RouteSegmentSpatialIndex
-}
-
-// A static clearance pass evaluates many candidates against the same
-// immutable input traces. Blind and through drills span different layers.
-const blind = new WeakMap<SimpleRouteJson, IndexedTraceCopper[]>()
-const through = new WeakMap<SimpleRouteJson, IndexedTraceCopper[]>()
-
-function getStaticCopper(
-  srj: SimpleRouteJson,
-  allowBlindAndBuriedVias: boolean,
-): IndexedTraceCopper[] {
-  const cache = allowBlindAndBuriedVias ? blind : through
-  const cached = cache.get(srj)
-  if (cached) return cached
-  const indexed = getAllRoutedTraceCopper(srj, allowBlindAndBuriedVias).map(
-    (copper) => ({
-      ...copper,
-      index: new RouteSegmentSpatialIndex(copper.segments),
-    }),
-  )
-  cache.set(srj, indexed)
-  return indexed
-}
 
 export function segmentIsClearOfObstacles(params: {
   segment: RoutedSegment
@@ -281,7 +256,16 @@ export function planIsStaticallyClear(params: {
     if (hasPlaneCopper && !touchesPlaneCopper) return false
   }
 
-  for (const traceCopper of getStaticCopper(srj, allowBlindAndBuriedVias)) {
+  const planReach = getPlanCopperReach(plan)
+  // A plan without copper has nothing to check against the supplied traces.
+  if (!planReach) return true
+  for (const traceCopper of getSuppliedTraceCopper(
+    srj,
+    allowBlindAndBuriedVias,
+  )) {
+    // A trace farther than the clearance from the plan cannot conflict.
+    const traceReach = getRoutedTraceCopperReach(traceCopper)
+    if (!traceReach || getReachGap(planReach, traceReach) > clearance) continue
     if (
       plan.connectionName === traceCopper.connectionName ||
       (allowSameNetMerges &&
@@ -293,19 +277,8 @@ export function planIsStaticallyClear(params: {
     ) {
       continue
     }
-    // A through via can meet copper of its own plane on the opposite
-    // face. Keep obstacle and drill checks even when wires may merge.
-    const joinsPlane =
-      params.allowSameNetPlaneMerges &&
-      plan.termination.type === "plane" &&
-      connectionsShareElectricalNet(
-        srj,
-        plan.connectionName,
-        traceCopper.connectionName,
-      )
-    const { index } = traceCopper
-    for (const segment of segments) {
-      for (const existingSegment of index.querySegment(segment, clearance)) {
+    for (const segment of getPlanSegments(plan)) {
+      for (const existingSegment of traceCopper.segments) {
         if (!segmentsAreClear(segment, existingSegment, clearance)) {
           return false
         }
@@ -324,8 +297,18 @@ export function planIsStaticallyClear(params: {
         }
       }
     }
+    // A through via may meet a wire of its own plane on another layer.
+    // Pad and via clearances still apply.
+    const joinsPlane =
+      params.allowSameNetPlaneMerges &&
+      plan.termination.type === "plane" &&
+      connectionsShareElectricalNet(
+        srj,
+        plan.connectionName,
+        traceCopper.connectionName,
+      )
     for (const via of getPlanVias(plan)) {
-      for (const existingSegment of index.queryVia(via, clearance)) {
+      for (const existingSegment of traceCopper.segments) {
         if (joinsPlane) continue
         if (
           via.spanLayers.includes(existingSegment.layer) &&
