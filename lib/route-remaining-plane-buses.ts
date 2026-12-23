@@ -2,7 +2,7 @@ import { routeBus, type RouteBusParams } from "./route-bus"
 import { getPlanVias } from "./route-bus/plan-copper"
 import type { AssignmentAttempt, PreparedBus } from "./types"
 
-/** Refine the best failed assignment without changing assignment search. */
+/** Adds the plane buses that an assignment left open, keeping its routes. */
 export function routeRemainingPlaneBuses(
   params: Omit<RouteBusParams, "bus" | "targetLayer" | "acceptedPlans"> & {
     buses: readonly PreparedBus[]
@@ -17,13 +17,22 @@ export function routeRemainingPlaneBuses(
     const bus = buses.find((candidate) => candidate.busId === busId)
     if (!bus) throw new Error(`Fanout bus "${busId}" is missing`)
     if (bus.termination.type !== "plane") continue
-    const additions = routeBus({
+    const routeParams: RouteBusParams = {
       ...params,
       bus,
       targetLayer: bus.termination.layer,
       acceptedPlans: plans,
       allowSameNetPlaneMerges: true,
-    })
+    }
+    // The via grid ignores the pour, so every site can hang over its edge.
+    const additions =
+      routeBus(routeParams) ??
+      routeBus({
+        ...routeParams,
+        movePlaneViasOntoPour: true,
+        // Moved sites need their own static checks.
+        staticClearanceCache: undefined,
+      })
     if (!additions) continue
     plans.push(...additions)
     failedBusIds.splice(failedBusIds.indexOf(busId), 1)

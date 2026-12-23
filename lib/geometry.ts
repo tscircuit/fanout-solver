@@ -1,4 +1,5 @@
 import type { Obstacle } from "@tscircuit/capacity-autorouter"
+import { clamp } from "@tscircuit/math-utils"
 import type { Point2D, RoutedSegment } from "./types"
 
 const EPSILON = 1e-9
@@ -117,6 +118,80 @@ export function circleFitsInsideObstacle(params: {
     Math.abs(localCenter.x) + radius <= obstacle.width / 2 + tolerance &&
     Math.abs(localCenter.y) + radius <= obstacle.height / 2 + tolerance
   )
+}
+
+const COVERAGE_RIM_POINTS = 16
+
+/** A straight edge can cut in 2% of the radius between two of these points. */
+function getCoveragePoints(center: Point2D, diameter: number): Point2D[] {
+  const points = [center]
+  for (let index = 0; index < COVERAGE_RIM_POINTS; index++) {
+    const angle = (index * 2 * Math.PI) / COVERAGE_RIM_POINTS
+    points.push({
+      x: center.x + (Math.cos(angle) * diameter) / 2,
+      y: center.y + (Math.sin(angle) * diameter) / 2,
+    })
+  }
+  return points
+}
+
+/** Samples the rim, because a circle can lie across several strips of a pour. */
+export function obstaclesCoverCircle(params: {
+  obstacles: Obstacle[]
+  center: Point2D
+  diameter: number
+}): boolean {
+  const { obstacles, center, diameter } = params
+  return getCoveragePoints(center, diameter).every((point) =>
+    obstacles.some((obstacle) => pointIsInsideObstacle(point, obstacle)),
+  )
+}
+
+function getNearestPointInRectObstacle(
+  point: Point2D,
+  obstacle: Obstacle,
+): Point2D {
+  const { center, width, height } = obstacle
+  const localPoint = toObstacleLocalPoint(point, obstacle)
+  const x = clamp(localPoint.x, -width / 2, width / 2)
+  const y = clamp(localPoint.y, -height / 2, height / 2)
+  const rotationRadians =
+    (((obstacle as ShapeAwareObstacle).ccwRotationDegrees ?? 0) * Math.PI) / 180
+  return {
+    x: center.x + x * Math.cos(rotationRadians) - y * Math.sin(rotationRadians),
+    y: center.y + x * Math.sin(rotationRadians) + y * Math.cos(rotationRadians),
+  }
+}
+
+/**
+ * Shifts a circle back from an edge or corner of the obstacles it hangs over.
+ * It can still hang over a narrow or slanted outline, so check the result.
+ */
+export function pullCircleOntoObstacles(params: {
+  obstacles: Obstacle[]
+  center: Point2D
+  diameter: number
+}): Point2D {
+  const { obstacles, center, diameter } = params
+  const shift = { minX: 0, maxX: 0, minY: 0, maxY: 0 }
+  for (const point of getCoveragePoints(center, diameter)) {
+    let nearest = { point, distance: Number.POSITIVE_INFINITY }
+    for (const obstacle of obstacles) {
+      const candidate = getNearestPointInRectObstacle(point, obstacle)
+      const candidateDistance = distance(point, candidate)
+      if (candidateDistance < nearest.distance)
+        nearest = { point: candidate, distance: candidateDistance }
+    }
+    shift.minX = Math.min(shift.minX, nearest.point.x - point.x)
+    shift.maxX = Math.max(shift.maxX, nearest.point.x - point.x)
+    shift.minY = Math.min(shift.minY, nearest.point.y - point.y)
+    shift.maxY = Math.max(shift.maxY, nearest.point.y - point.y)
+  }
+  // The largest shift away from an edge brings in every point beyond it.
+  return {
+    x: center.x + shift.minX + shift.maxX,
+    y: center.y + shift.minY + shift.maxY,
+  }
 }
 
 export function distancePointToObstacle(

@@ -54,6 +54,8 @@ export interface RouteBusParams {
   fixedViaFallbackRouteOrderAttempts?: number
   /** Retry caller-fixed sites while preserving future exit gaps during recovery. */
   allowFixedViaReservedExitFallback?: boolean
+  /** Move plane via sites that hang over the edge of their pour whole onto it. */
+  movePlaneViasOntoPour?: boolean
   /** Skip this many otherwise-clear plane escapes when enumerating alternatives. */
   planeCandidateSkipCount?: number
   /** Dense corner-band phase that preserves existing lane centers when leading lanes are prepended. */
