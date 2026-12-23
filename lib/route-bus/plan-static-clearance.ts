@@ -4,6 +4,7 @@ import {
   distancePointToObstacle,
   distancePointToSegment,
   distanceSegmentToObstacle,
+  obstaclesCoverCircle,
   segmentsAreClear,
 } from "../geometry"
 import { getAllRoutedTraceCopper } from "../get-routed-trace-copper"
@@ -178,8 +179,7 @@ export function planIsStaticallyClear(params: {
   for (const via of getPlanVias(plan)) {
     const planeLayer =
       plan.termination.type === "plane" ? plan.termination.layer : undefined
-    let hasPlaneCopper = false
-    let touchesPlaneCopper = false
+    const planeCopper: Obstacle[] = []
     for (const obstacle of srj.obstacles) {
       if (obstacle.isCopperPour) {
         const touchesViaTerminal =
@@ -187,7 +187,9 @@ export function planIsStaticallyClear(params: {
           obstacle.layers.includes(via.toLayer)
         if (!touchesViaTerminal) continue
         const needsPlaneModel =
-          planeLayer && obstacle.layers.includes(planeLayer) && !hasPlaneCopper
+          planeLayer &&
+          obstacle.layers.includes(planeLayer) &&
+          planeCopper.length === 0
         if (
           !needsPlaneModel &&
           distancePointToObstacle(via.center, obstacle) >=
@@ -204,10 +206,7 @@ export function planIsStaticallyClear(params: {
           obstacle.layers.includes(planeLayer) &&
           (via.fromLayer === planeLayer || via.toLayer === planeLayer)
         ) {
-          hasPlaneCopper = true
-          touchesPlaneCopper ||=
-            distancePointToObstacle(via.center, obstacle) <
-            via.diameter / 2 - 1e-9
+          planeCopper.push(obstacle)
         }
         // Crossed pours form antipads; terminal pours must clear foreign vias.
         if (sameNet) {
@@ -247,7 +246,16 @@ export function planIsStaticallyClear(params: {
         return false
       }
     }
-    if (hasPlaneCopper && !touchesPlaneCopper) return false
+    if (
+      planeCopper.length > 0 &&
+      !obstaclesCoverCircle({
+        obstacles: planeCopper,
+        center: via.center,
+        diameter: via.diameter,
+      })
+    ) {
+      return false
+    }
   }
 
   for (const traceCopper of getAllRoutedTraceCopper(

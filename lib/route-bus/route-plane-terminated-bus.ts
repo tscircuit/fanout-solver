@@ -11,6 +11,7 @@ import {
 } from "./directions"
 import { getExistingPlaneVias } from "./get-existing-plane-vias"
 import { getPlaneSourceEscapePaths } from "./get-plane-source-escape-paths"
+import { getPlanePour, getPourEscapePaths } from "./get-pour-escape-paths"
 import { planIsClear } from "./plan-clearance"
 import {
   addPlaneEndpointTerminal,
@@ -285,10 +286,21 @@ export function routePlaneTerminatedBus(
             preparedConnection.sourcePoint,
             direction,
           )
-          const sourceEscapePaths = getPlaneSourceEscapePaths(
+          const gridEscapePaths = getPlaneSourceEscapePaths(
             { preparedConnection, viaHandedness },
             { ...params, bus: directionalBus },
           )
+          const sourceEscapePaths = params.movePlaneViasOntoPour
+            ? getPourEscapePaths(gridEscapePaths, {
+                pour: getPlanePour(srj, {
+                  connectionName: preparedConnection.connection.name,
+                  planeLayer: targetLayer,
+                }),
+                viaDiameter,
+                clearance,
+                sharedBoundary: bus.sharedBoundary,
+              })
+            : gridEscapePaths
           let allSourcePathsAreStaticallyRejected = true
           let plan: FanoutRoutePlan | undefined
           for (const [

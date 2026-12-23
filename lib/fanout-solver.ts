@@ -54,6 +54,7 @@ import {
   routeBusAlternatives,
   routeBusAlternativesSteps,
 } from "./route-bus"
+import { getPlanePour } from "./route-bus/get-pour-escape-paths"
 import { routePeripheralSourceEscapesSteps } from "./route-peripheral-source-escapes"
 import { routeStagedPerimeterBusSteps } from "./route-staged-perimeter-bus"
 import { routeReservedSourceBusesSteps } from "./route-reserved-source-buses"
@@ -6612,21 +6613,25 @@ export class FanoutSolver extends BaseSolver {
     this.attempts.push(attempt.summary)
     if (!this.bestAttempt || this.isAttemptBetter(attempt, this.bestAttempt)) {
       this.bestAttempt = attempt
+      // Other layer assignments cannot move a via that hangs over its pour.
+      if (this.onlyPourConnectionsAreOpen(attempt.summary)) {
+        this.routeBestRemainingPlaneBuses()
+      }
     }
+    const summary = this.attempts.at(-1)!
     this.stats = {
       phase: "complete-assignment",
-      assignment: attempt.summary.assignmentIndex + 1,
+      assignment: summary.assignmentIndex + 1,
       assignmentCount: this.config.maxLayerCombinations,
-      routedBuses: `${attempt.summary.routedBusCount}/${this.preparedBuses.length}`,
-      routedConnections: `${attempt.summary.routedConnectionCount}/${this.inputSrj.connections.length}`,
-      failedBuses: attempt.summary.failedBusIds.join(", ") || "none",
+      routedBuses: `${summary.routedBusCount}/${this.preparedBuses.length}`,
+      routedConnections: `${summary.routedConnectionCount}/${this.inputSrj.connections.length}`,
+      failedBuses: summary.failedBusIds.join(", ") || "none",
       bestScore: this.bestAttempt.summary.score,
     }
     if (
       (attempt.stopAfterCompleteValidation && this.hasCompleteBestAttempt()) ||
       (this.groupedBeamEvaluated &&
-        attempt.summary.routedConnectionCount ===
-          this.inputSrj.connections.length &&
+        summary.routedConnectionCount === this.inputSrj.connections.length &&
         this.getCoordinatedAdditionalViaCount(this.bestAttempt.plans) === 0)
     ) {
       this.completeBestAttemptEndpoints()
@@ -6671,6 +6676,26 @@ export class FanoutSolver extends BaseSolver {
       assignment = candidate
     }
     return assignment
+  }
+
+  private onlyPourConnectionsAreOpen(summary: FanoutAttemptSummary): boolean {
+    return summary.failedBusIds.every((busId) => {
+      const bus = this.preparedBuses.find(
+        (candidate) => candidate.busId === busId,
+      )
+      if (!bus) throw new Error(`Fanout bus "${busId}" is missing`)
+      const { termination, connections } = bus
+      return (
+        termination.type === "plane" &&
+        connections.every(
+          ({ connection }) =>
+            getPlanePour(this.routingSrj, {
+              connectionName: connection.name,
+              planeLayer: termination.layer,
+            }).length > 0,
+        )
+      )
+    })
   }
 
   private routeBestRemainingPlaneBuses(): void {

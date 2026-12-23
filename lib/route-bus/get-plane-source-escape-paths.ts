@@ -26,6 +26,7 @@ export function getPlaneSourceEscapePaths(
     traceWidth,
     viaDiameter,
     clearance,
+    movePlaneViasOntoPour,
   }: RouteBusParams,
 ): Point2D[][] {
   const direction = directionalBus.direction
@@ -44,8 +45,10 @@ export function getPlaneSourceEscapePaths(
   const availableTravel =
     sign * (boundaryAxis - getAxis(adjacentViaPoint, direction)) -
     (viaDiameter / 2 + clearance)
+  const maximumLateralSteps = 3
   const maximumEscapeSteps = Math.max(
-    0,
+    // Moved sites stay inside the boundary, so it must not limit the grid.
+    movePlaneViasOntoPour ? maximumLateralSteps + 1 : 0,
     Math.floor(availableTravel / directionPitch),
   )
   const sourcePoint = {
@@ -94,7 +97,7 @@ export function getPlaneSourceEscapePaths(
 
     for (
       let lateralSteps = 1;
-      lateralSteps <= Math.min(3, totalSteps - 1) &&
+      lateralSteps <= Math.min(maximumLateralSteps, totalSteps - 1) &&
       sourceEscapePaths.length < maximumCandidatePaths;
       lateralSteps++
     ) {
