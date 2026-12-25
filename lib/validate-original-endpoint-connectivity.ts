@@ -80,6 +80,11 @@ type CopperPrimitive =
   | ViaCopper
   | PlaneCopper
 
+type ShapeAwareObstacle = Obstacle & {
+  shape?: "circle"
+  ccwRotationDegrees?: number
+}
+
 function getPointLayers(point: ConnectionPoint): string[] {
   return "layer" in point ? [point.layer] : point.layers
 }
@@ -88,9 +93,94 @@ function layersOverlap(first: readonly string[], second: readonly string[]) {
   return first.some((layer) => second.includes(layer))
 }
 
+function obstacleIsCircular(obstacle: Obstacle): boolean {
+  return (obstacle as ShapeAwareObstacle).shape === "circle"
+}
+
+function getObstacleEdges(obstacle: Obstacle): RoutedSegment[] {
+  const halfWidth = obstacle.width / 2
+  const halfHeight = obstacle.height / 2
+  const rotationRadians =
+    (((obstacle as ShapeAwareObstacle).ccwRotationDegrees ?? 0) * Math.PI) / 180
+  const cos = Math.cos(rotationRadians)
+  const sin = Math.sin(rotationRadians)
+  const localCorners = [
+    { x: -halfWidth, y: -halfHeight },
+    { x: halfWidth, y: -halfHeight },
+    { x: halfWidth, y: halfHeight },
+    { x: -halfWidth, y: halfHeight },
+  ]
+  const worldCorners = localCorners.map((corner) => ({
+    x: obstacle.center.x + corner.x * cos - corner.y * sin,
+    y: obstacle.center.y + corner.x * sin + corner.y * cos,
+  }))
+  const layer = obstacle.layers[0] ?? ""
+  return worldCorners.map((start, index) => ({
+    start,
+    end: worldCorners[(index + 1) % worldCorners.length]!,
+    width: 0,
+    layer,
+  }))
+}
+
+function obstaclesTouch(first: Obstacle, second: Obstacle): boolean {
+  if (!layersOverlap(first.layers, second.layers)) return false
+  const maxRadiusSum =
+    (Math.hypot(first.width, first.height) +
+      Math.hypot(second.width, second.height)) /
+      2 +
+    EPSILON
+  if (distance(first.center, second.center) > maxRadiusSum) return false
+  const firstCircular = obstacleIsCircular(first)
+  const secondCircular = obstacleIsCircular(second)
+  if (firstCircular && secondCircular) {
+    return (
+      distance(first.center, second.center) <=
+      (first.width + second.width) / 2 + EPSILON
+    )
+  }
+  if (firstCircular) {
+    return (
+      distancePointToObstacle(first.center, second) <= first.width / 2 + EPSILON
+    )
+  }
+  if (secondCircular) {
+    return (
+      distancePointToObstacle(second.center, first) <=
+      second.width / 2 + EPSILON
+    )
+  }
+  if (
+    pointIsInsideObstacle(first.center, second, EPSILON) ||
+    pointIsInsideObstacle(second.center, first, EPSILON)
+  ) {
+    return true
+  }
+  return getObstacleEdges(first).some(
+    (edge) => distanceSegmentToObstacle(edge, second) <= EPSILON,
+  )
+}
+
+function getDefaultViaDiameter(
+  routedSrj: SimpleRouteJson,
+  inputSrj: SimpleRouteJson,
+): number {
+  return (
+    routedSrj.minViaPadDiameter ??
+    routedSrj.min_via_pad_diameter ??
+    routedSrj.minViaDiameter ??
+    inputSrj.minViaPadDiameter ??
+    inputSrj.min_via_pad_diameter ??
+    inputSrj.minViaDiameter ??
+    routedSrj.minTraceWidth ??
+    inputSrj.minTraceWidth
+  )
+}
+
 function extractTraceCopper(
   trace: SimplifiedPcbTrace,
   layerNames: string[],
+  defaultViaDiameter: number,
 ): Array<SegmentCopper | ViaCopper> {
   const copper: Array<SegmentCopper | ViaCopper> = []
   let previousWire:
@@ -102,7 +192,7 @@ function extractTraceCopper(
       copper.push({
         type: "via",
         center: { x: routePoint.x, y: routePoint.y },
-        diameter: routePoint.via_diameter ?? 0,
+        diameter: routePoint.via_diameter ?? defaultViaDiameter,
         layers: getRouteViaSpanLayers({
           fromLayer: routePoint.from_layer,
           toLayer: routePoint.to_layer,
@@ -118,7 +208,10 @@ function extractTraceCopper(
       previousWire = undefined
       continue
     }
-    if (routePoint.route_type !== "wire") continue
+    if (routePoint.route_type !== "wire") {
+      previousWire = undefined
+      continue
+    }
     if (
       previousWire &&
       previousWire.layer === routePoint.layer &&
@@ -129,7 +222,7 @@ function extractTraceCopper(
         segment: {
           start: { x: previousWire.x, y: previousWire.y },
           end: { x: routePoint.x, y: routePoint.y },
-          width: routePoint.width,
+          width: Math.max(previousWire.width, routePoint.width),
           layer: routePoint.layer,
         },
       })
@@ -142,6 +235,18 @@ function extractTraceCopper(
 function primitivesTouch(first: CopperPrimitive, second: CopperPrimitive) {
   if (first.type === "plane" && second.type === "plane") {
     return first.layer === second.layer
+  }
+  if (first.type === "plane" && second.type === "endpoint") {
+    return second.layers.includes(first.layer)
+  }
+  if (first.type === "endpoint" && second.type === "plane") {
+    return primitivesTouch(second, first)
+  }
+  if (first.type === "plane" && second.type === "obstacle") {
+    return second.obstacle.layers.includes(first.layer)
+  }
+  if (first.type === "obstacle" && second.type === "plane") {
+    return primitivesTouch(second, first)
   }
   if (first.type === "plane" && second.type === "via") {
     return second.layers.includes(first.layer)
@@ -169,6 +274,9 @@ function primitivesTouch(first: CopperPrimitive, second: CopperPrimitive) {
   }
   if (first.type === "obstacle" && second.type === "endpoint") {
     return primitivesTouch(second, first)
+  }
+  if (first.type === "obstacle" && second.type === "obstacle") {
+    return obstaclesTouch(first.obstacle, second.obstacle)
   }
   if (first.type === "endpoint" && second.type === "segment") {
     return (
@@ -299,6 +407,7 @@ export function validateOriginalEndpointConnectivity(params: {
   const planeConnectivity = (routedSrj as SimpleRouteJsonWithFanoutPlanes)
     .fanoutPlaneConnectivity
   const layerNames = getCopperLayerNames(routedSrj.layerCount)
+  const defaultViaDiameter = getDefaultViaDiameter(routedSrj, inputSrj)
   const connectionsByNet = new Map<string, SimpleRouteConnection[]>()
   for (const connection of inputSrj.connections) {
     const netKey = getConnectionNetKey(connection)
@@ -335,7 +444,9 @@ export function validateOriginalEndpointConnectivity(params: {
       .filter((trace) =>
         traceBelongsToNet(inputSrj, trace, representativeConnection),
       )
-      .flatMap((trace) => extractTraceCopper(trace, layerNames))
+      .flatMap((trace) =>
+        extractTraceCopper(trace, layerNames, defaultViaDiameter),
+      )
     const planeCopper: PlaneCopper[] = [
       ...new Set(
         (planeConnectivity ?? []).flatMap((plane) =>
