@@ -1,6 +1,11 @@
 export { completeOriginalEndpoints } from "./complete-original-endpoints"
 export { getFanoutExitPositionConfig } from "./fanout-exit-position"
 export { FanoutSolver } from "./fanout-solver"
+export { GridEscapeSolver } from "./grid-escape/grid-escape-solver"
+export type {
+  GridEscapeSolverOptions,
+  GridEscapeSolverOutput,
+} from "./grid-escape/grid-escape-types"
 export {
   matchComponentDogboneViaSites,
   getComponentDogboneViaSiteCandidates,

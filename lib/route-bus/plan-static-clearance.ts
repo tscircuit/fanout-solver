@@ -6,7 +6,11 @@ import {
   distanceSegmentToObstacle,
   segmentsAreClear,
 } from "../geometry"
-import { getAllRoutedTraceCopper } from "../get-routed-trace-copper"
+import { getReachGap } from "../get-reach-gap"
+import {
+  getRoutedTraceCopperReach,
+  getSuppliedTraceCopper,
+} from "../get-routed-trace-copper"
 import {
   connectionsShareElectricalNet,
   obstacleSharesElectricalNet,
@@ -19,6 +23,7 @@ import {
   pointIsInsideBounds,
 } from "./directions"
 import {
+  getPlanCopperReach,
   getPlanSegments,
   getPlanVias,
   viaFitsInsidePlanSourcePad,
@@ -250,10 +255,16 @@ export function planIsStaticallyClear(params: {
     if (hasPlaneCopper && !touchesPlaneCopper) return false
   }
 
-  for (const traceCopper of getAllRoutedTraceCopper(
+  const planReach = getPlanCopperReach(plan)
+  // A plan without copper has nothing to check against the supplied traces.
+  if (!planReach) return true
+  for (const traceCopper of getSuppliedTraceCopper(
     srj,
     allowBlindAndBuriedVias,
   )) {
+    // A trace farther than the clearance from the plan cannot conflict.
+    const traceReach = getRoutedTraceCopperReach(traceCopper)
+    if (!traceReach || getReachGap(planReach, traceReach) > clearance) continue
     if (
       plan.connectionName === traceCopper.connectionName ||
       (allowSameNetMerges &&

@@ -1,8 +1,10 @@
 import { distance, distancePointToSegment, segmentsAreClear } from "../geometry"
+import { getReachGap } from "../get-reach-gap"
 import { connectionsShareElectricalNet } from "../net-identity"
 import { RouteSegmentSpatialIndex } from "../route-segment-spatial-index"
 import type { FanoutRoutePlan, RoutedSegment, RoutedVia } from "../types"
-import { getPlanSegments, getPlanVias } from "./plan-copper"
+import { getPlanCopperReach, getPlanSegments, getPlanVias } from "./plan-copper"
+import { PlanReachList } from "./plan-reach-list"
 import type { BusId } from "./types"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
 
@@ -27,7 +29,8 @@ function viaIsNearSegment({
 
 export function planIsClearOfPlans(params: {
   plan: FanoutRoutePlan
-  otherPlans: FanoutRoutePlan[]
+  /** Plans to keep clear of; a reach list hands over only those near the plan. */
+  otherPlans: readonly FanoutRoutePlan[] | PlanReachList
   srj: SimpleRouteJson
   allowSameNetMerges: boolean
   allowSameNetPlaneMerges?: boolean
@@ -45,9 +48,22 @@ export function planIsClearOfPlans(params: {
     blockingBusCounts,
     segmentIndexes,
   } = params
+  const planReach = getPlanCopperReach(plan)
+  // A plan without copper has nothing to keep clear of the other plans.
+  if (!planReach) return true
   const planSegments = getPlanSegments(plan)
   const planVias = getPlanVias(plan)
-  for (const otherPlan of otherPlans) {
+  const drillClearance = Math.max(
+    srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0,
+    srj.minPlatedHoleDrillEdgeToDrillEdgeClearance ?? 0,
+  )
+  // Plans farther apart than both the copper and the drill rule cannot conflict.
+  const widestRule = Math.max(clearance, drillClearance)
+  const nearPlans =
+    otherPlans instanceof PlanReachList
+      ? otherPlans.getPlansNear(planReach, widestRule)
+      : otherPlans
+  for (const otherPlan of nearPlans) {
     if (
       allowSameNetMerges &&
       connectionsShareElectricalNet(
@@ -64,6 +80,9 @@ export function planIsClearOfPlans(params: {
       (plan.sourcePoint.pointId &&
         plan.sourcePoint.pointId === otherPlan.sourcePoint.pointId)
     if (plansShareSourcePort) continue
+    // A reach list has already left far plans out; a plain list is tested here.
+    const otherReach = getPlanCopperReach(otherPlan)
+    if (!otherReach || getReachGap(planReach, otherReach) > widestRule) continue
     const recordBlocker = (): void => {
       if (otherPlan.busId === plan.busId) return
       blockingBusCounts?.set(
@@ -80,10 +99,6 @@ export function planIsClearOfPlans(params: {
         plan.connectionName,
         otherPlan.connectionName,
       )
-    const drillClearance = Math.max(
-      srj.minViaHoleEdgeToViaHoleEdgeClearance ?? 0,
-      srj.minPlatedHoleDrillEdgeToDrillEdgeClearance ?? 0,
-    )
     const otherSegments = getPlanSegments(otherPlan)
     const otherVias = getPlanVias(otherPlan)
     let segmentIndex = segmentIndexes?.get(otherPlan)
