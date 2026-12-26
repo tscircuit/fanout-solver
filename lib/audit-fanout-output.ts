@@ -15,7 +15,7 @@ const completionTraceId = /^fanout-completion:.+:source-\d+:\d+$/
 function getViaOwnerId(obstacleId: string) {
   const viaId = /^fanout-(plane-endpoint-)?via:(.+):source-(\d+)(?::\d+)?$/
   const match = viaId.exec(obstacleId)
-  if (!match) return
+  if (!match?.[2] || !match[3]) return
   const ids = createFanoutOutputIds({
     connectionName: match[2],
     sourcePointIndex: Number(match[3]),
