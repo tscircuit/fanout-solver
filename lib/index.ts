@@ -61,3 +61,7 @@ export {
   reserveSharedDrillAccess,
   lostDrillAccess,
 } from "./reserve-shared-drill-access"
+export {
+  auditFanoutOutput,
+  type FanoutOutputAudit,
+} from "./audit-fanout-output"
