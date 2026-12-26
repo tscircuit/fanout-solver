@@ -1,6 +1,11 @@
 export { completeOriginalEndpoints } from "./complete-original-endpoints"
 export { getFanoutExitPositionConfig } from "./fanout-exit-position"
 export { FanoutSolver } from "./fanout-solver"
+export type {
+  FanoutSearchBudget,
+  FanoutSearchReport,
+  RankedFanoutAttempt,
+} from "./fanout-search"
 export {
   matchComponentDogboneViaSites,
   getComponentDogboneViaSiteCandidates,
