@@ -65,6 +65,12 @@ import { routeShallowSplitPerimeterBusSteps } from "./route-shallow-split-perime
 import { routeSingleLayerWithAdaptiveExitsSteps } from "./route-single-layer-adaptive-exits"
 import { routeSingleLayerWithPushAndShove } from "./route-single-layer-push-shove"
 import { getRuntimeProcess } from "./runtime-process"
+import {
+  advanceFanoutSearch,
+  compareFanoutAttempts,
+  type FanoutSearchBudget,
+  type FanoutSearchReport,
+} from "./fanout-search"
 import { shortenBusPlans } from "./shorten-bus-plans"
 import { isSubsolverRequest, type SubsolverRequest } from "./subsolver-request"
 import type {
@@ -1068,6 +1074,7 @@ function getCandidateEscapeLayersForBus(params: {
 export class FanoutSolver extends BaseSolver {
   readonly preparedBuses: PreparedBus[]
   readonly attempts: FanoutAttemptSummary[] = []
+  private readonly attemptViaCounts: number[] = []
   readonly layerAssignments: Array<Readonly<Record<string, string>>> = []
   readonly config: ResolvedFanoutConfig
   private readonly routingSrj: SimpleRouteJson
@@ -6503,28 +6510,27 @@ export class FanoutSolver extends BaseSolver {
     candidate: AssignmentAttempt,
     current: AssignmentAttempt,
   ): boolean {
-    if (
-      candidate.summary.routedConnectionCount !==
-      current.summary.routedConnectionCount
-    ) {
-      return (
-        candidate.summary.routedConnectionCount >
-        current.summary.routedConnectionCount
-      )
-    }
-    if (candidate.summary.routedBusCount !== current.summary.routedBusCount) {
-      return candidate.summary.routedBusCount > current.summary.routedBusCount
-    }
-    const candidateAdditionalVias = this.getCoordinatedAdditionalViaCount(
-      candidate.plans,
+    return (
+      compareFanoutAttempts(
+        candidate.summary,
+        current.summary,
+        () =>
+          this.getCoordinatedAdditionalViaCount(candidate.plans) -
+          this.getCoordinatedAdditionalViaCount(current.plans),
+      ) < 0
     )
-    const currentAdditionalVias = this.getCoordinatedAdditionalViaCount(
-      current.plans,
+  }
+
+  // Keep only the tie-break value, without retaining rejected route geometry
+  // or adding fields to the existing output summaries.
+  private recordAttempt(
+    attempt: AssignmentAttempt,
+    index = this.attempts.length,
+  ): void {
+    this.attemptViaCounts[index] = this.getCoordinatedAdditionalViaCount(
+      attempt.plans,
     )
-    if (candidateAdditionalVias !== currentAdditionalVias) {
-      return candidateAdditionalVias < currentAdditionalVias
-    }
-    return candidate.summary.score < current.summary.score
+    this.attempts[index] = attempt.summary
   }
 
   private hasGloballyViaMinimalBestAttempt(): boolean {
@@ -6568,7 +6574,7 @@ export class FanoutSolver extends BaseSolver {
       }
       return
     }
-    this.attempts.push(beamAttempt.summary)
+    this.recordAttempt(beamAttempt)
     if (
       !this.bestAttempt ||
       this.isAttemptBetter(beamAttempt, this.bestAttempt)
@@ -6609,7 +6615,7 @@ export class FanoutSolver extends BaseSolver {
         attempt.blockingBusIds,
       )
     }
-    this.attempts.push(attempt.summary)
+    this.recordAttempt(attempt)
     if (!this.bestAttempt || this.isAttemptBetter(attempt, this.bestAttempt)) {
       this.bestAttempt = attempt
     }
@@ -6705,8 +6711,8 @@ export class FanoutSolver extends BaseSolver {
       ...attempt.summary,
       score: attempt.summary.score + routeCostChange,
     }
-    this.attempts[summaryIndex] = summary
     this.bestAttempt = { plans, outputSrj, summary }
+    this.recordAttempt(this.bestAttempt, summaryIndex)
     this.setInProgressPlans({ phase: "complete-plane-drops", plans })
   }
 
@@ -6891,6 +6897,11 @@ export class FanoutSolver extends BaseSolver {
           ((this.nextAssignmentIndex + activeAssignmentFraction) /
             this.config.maxLayerCombinations),
     )
+  }
+
+  /** Advance one bounded slice of work. A paused solver can be resumed in place. */
+  advanceSearch(budget: FanoutSearchBudget): FanoutSearchReport {
+    return advanceFanoutSearch(this, budget, this.attemptViaCounts)
   }
 
   override getConstructorParams(): [SimpleRouteJson, FanoutSolverOptions] {

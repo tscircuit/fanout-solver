@@ -311,6 +311,41 @@ bus-layer combination search.
 - `validation`: the final geometry/connectivity report, including the number of
   independently validated breakouts
 
+## Bounded search
+
+Use `advanceSearch` on the same solver to pause and resume a long search.
+For example, a caller can run one slice per UI update.
+
+```ts
+const solver = new FanoutSolver(simpleRouteJson, options)
+
+function advance() {
+  const report = solver.advanceSearch({ maxSteps: 20, maxAttempts: 1 })
+  if (report.stopReason === "failed") throw new Error(report.error ?? "Fanout failed")
+  if (report.stopReason === "solved") return solver.getOutput()
+  console.log(report.phase, report.boundarySearch, report.rankedAttempts[0])
+  // Call advance() again when ready to continue.
+}
+```
+
+Supply at least one nonnegative limit. Limits apply to each call. Zero
+inspects the current state without stepping. A terminal state takes precedence
+over a simultaneous limit, then limits are checked in the order below.
+
+- `maxSteps` counts calls to `step()`, including work inside the first assignment.
+- `maxAttempts` counts new entries in `solver.attempts`, including a successful
+  grouped beam. Combine it with `maxSteps` to bound a single expensive attempt.
+- `maxTimeMs` checks elapsed time between steps. One synchronous step can
+  overrun it. Construction and report generation fall outside the timer.
+  Use step or attempt counts for reproducible runs.
+
+`rankedAttempts` is a detached snapshot of all committed summaries. It prefers
+more routed connections, then more routed buses, fewer additional coordinated
+vias and finally a lower score. Ties keep chronological order. Each
+`attemptIndex` points into the original chronological `solver.attempts`.
+A pause leaves `maxLayerCombinations` and the search state intact. A report
+never authorizes partial output. Call `getOutput()` only after a solved result.
+
 ## Dataset 01
 
 `datasets/dataset01.ts` contains five deterministic footprinter samples. The
