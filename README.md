@@ -294,6 +294,38 @@ removes the completed connection from the returned downstream
 `SimpleRouteJson`. Plane layers are fixed targets and are not included in the
 bus-layer combination search.
 
+### Inspect an incomplete fanout
+
+After a failed solve, `solver.getFailedBusDiagnostics()` returns one record per
+unrouted bus in the best attempt. Each record names its connections, assignment
+index and target layer. Calling it before failure, after success or without an
+evaluated assignment returns an empty array. It reads recorded evidence without
+rerouting. Editing a report leaves the solver unchanged.
+
+```ts
+if (solver.failed) {
+  for (const failure of solver.getFailedBusDiagnostics()) {
+    console.log(failure.busId, failure.targetLayer, failure.reason)
+    console.table(failure.blockers)
+  }
+}
+```
+
+- `copper-conflict` identifies other buses encountered by clearance checks.
+  Counts rank observed rejections. Repeated trials can meet the same blocker.
+- `no-isolated-route` means the initial probe found no route on any allowed
+  layer in its starting direction. Check the source, footprint and exit.
+  `isolatedLayers` lists successful probes and is absent if probing was skipped.
+- `validation-rejected` means the complete plan was discarded. Its
+  `validationCodes` apply to the whole assignment. Check the corresponding
+  attempt's validation issues before attributing a problem to a bus.
+- `joint-search` means a group failed without a separate rejection record
+  for this bus. `unrouted` means the individual search returned no plan and
+  recorded no more specific cause.
+
+These observations describe a bounded search. Other orders or layers may
+still work. `getOutput()` continues to require a complete solution.
+
 ## Output contract
 
 `getOutput()` returns:

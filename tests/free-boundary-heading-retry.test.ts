@@ -75,6 +75,14 @@ test("a blocked inferred heading can change without overriding explicit guidance
     const guided = new FanoutSolver(input, { ...options, ...explicitOptions })
     guided.solve()
     expect(guided.solved).toBe(false)
+    expect(guided.getFailedBusDiagnostics()).toMatchObject([
+      {
+        busId: "signal",
+        reason: "no-isolated-route",
+        isolatedLayers: [],
+        blockers: [],
+      },
+    ])
   }
   await expect(
     getSvgFromGraphicsObject(solver.visualize(), { backgroundColor: "white" }),

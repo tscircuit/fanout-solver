@@ -72,6 +72,7 @@ import type {
   Bounds,
   FanoutAttemptSummary,
   FanoutBorderDistribution,
+  FanoutBusFailureDiagnostic,
   FanoutRoutePlan,
   FanoutSolverOptions,
   FanoutSolverOutput,
@@ -1024,7 +1025,7 @@ function getCandidateEscapeLayersForBus(params: {
   srj: SimpleRouteJson
   config: ResolvedFanoutConfig
   staticClearanceCache: RouteBusStaticClearanceCache
-}): string[] {
+}): { layers: string[]; isolated?: string[] } {
   const { bus, srj, config, staticClearanceCache } = params
   const busAllowedLayers = bus.allowedLayers
   const allowedEscapeLayers =
@@ -1034,7 +1035,7 @@ function getCandidateEscapeLayersForBus(params: {
   // A coordinated winding route is deliberately planned with the other buses'
   // committed escape vias present. Testing it in isolation is both expensive
   // and can reject a layer whose shared via field guides a valid bus ordering.
-  if (busUsesCoordinatedWinding(bus)) return allowedEscapeLayers
+  if (busUsesCoordinatedWinding(bus)) return { layers: allowedEscapeLayers }
   const individuallyRoutableLayers = allowedEscapeLayers.filter(
     (targetLayer) =>
       routeBus({
@@ -1062,7 +1063,7 @@ function getCandidateEscapeLayersForBus(params: {
     individuallyRoutableLayers.length > 0
       ? individuallyRoutableLayers
       : allowedEscapeLayers
-  return candidateLayers
+  return { layers: candidateLayers, isolated: individuallyRoutableLayers }
 }
 
 export class FanoutSolver extends BaseSolver {
@@ -1072,6 +1073,7 @@ export class FanoutSolver extends BaseSolver {
   readonly config: ResolvedFanoutConfig
   private readonly routingSrj: SimpleRouteJson
   private readonly escapeLayersByBusId: Record<string, readonly string[]> = {}
+  private readonly isolatedLayersByBusId = new Map<string, readonly string[]>()
   private readonly boundaryBuses: PreparedBus[]
   private readonly fixedPlaneAssignments: Readonly<Record<string, string>>
   private readonly evaluatedAssignmentKeys = new Set<string>()
@@ -1350,12 +1352,14 @@ export class FanoutSolver extends BaseSolver {
   private stepRoutingInitialization(): void {
     const bus = this.boundaryBuses[this.nextCandidateLayerBusIndex]
     if (bus) {
-      this.escapeLayersByBusId[bus.busId] = getCandidateEscapeLayersForBus({
+      const { layers, isolated } = getCandidateEscapeLayersForBus({
         bus,
         srj: this.routingSrj,
         config: this.config,
         staticClearanceCache: this.routeStaticClearanceCache,
       })
+      this.escapeLayersByBusId[bus.busId] = layers
+      if (isolated) this.isolatedLayersByBusId.set(bus.busId, isolated)
       this.nextCandidateLayerBusIndex++
       this.stats = {
         phase: "discover-candidate-layers",
@@ -5645,6 +5649,7 @@ export class FanoutSolver extends BaseSolver {
     let plans: AssignmentAttempt["plans"] = []
     let failedBusIds: string[] = []
     let blockingBusCounts = new Map<string, number>()
+    const blockersByFailedBusId = new Map<string, ReadonlyMap<string, number>>()
     const isSingleLayerFanout = this.config.escapeLayers.length === 1
     const useSingleLayerPushAndShove =
       isSingleLayerFanout &&
@@ -5835,6 +5840,7 @@ export class FanoutSolver extends BaseSolver {
           )
         }
         if (failedBusIds.includes(bus.busId)) {
+          blockersByFailedBusId.set(bus.busId, cachedPrefix.blockingBusCounts)
           routingPrefixKey = failedRoutingPrefixKey
         }
         this.setInProgressPlans({
@@ -5882,6 +5888,7 @@ export class FanoutSolver extends BaseSolver {
       }
       if (!busPlans) {
         failedBusIds.push(bus.busId)
+        blockersByFailedBusId.set(bus.busId, currentBusBlockingCounts)
         for (const [blockingBusId, count] of currentBusBlockingCounts) {
           blockingBusCounts.set(
             blockingBusId,
@@ -6019,6 +6026,9 @@ export class FanoutSolver extends BaseSolver {
     return {
       summary,
       plans,
+      ...(blockersByFailedBusId.size && !validationIssues
+        ? { blockersByFailedBusId }
+        : {}),
       ...(mixedTerminationState?.stopAfterCompleteValidation &&
       validation?.valid
         ? { stopAfterCompleteValidation: true as const }
@@ -6957,6 +6967,42 @@ export class FanoutSolver extends BaseSolver {
       attempts: [...this.attempts],
       validation,
     }
+  }
+
+  /** Summarize the best completed attempt after failure. Never run a new search. */
+  getFailedBusDiagnostics(): FanoutBusFailureDiagnostic[] {
+    const best = this.bestAttempt
+    if (!this.failed || !best) return []
+    const { summary } = best
+    const failed = new Set(summary.failedBusIds)
+    const validationCodes = [
+      ...new Set(summary.validationIssues?.map((issue) => issue.code)),
+    ]
+    return this.preparedBuses
+      .filter((bus) => failed.has(bus.busId))
+      .map(({ busId, connections }) => {
+        const isolated = this.isolatedLayersByBusId.get(busId)
+        const counts = best.blockersByFailedBusId?.get(busId)
+        const blockers = Array.from(counts ?? [], ([id, count]) => ({
+          busId: id,
+          count,
+        })).sort((a, b) => b.count - a.count)
+        let reason: FanoutBusFailureDiagnostic["reason"] = "unrouted"
+        if (validationCodes.length) reason = "validation-rejected"
+        else if (blockers.length) reason = "copper-conflict"
+        else if (isolated?.length === 0) reason = "no-isolated-route"
+        else if (!counts) reason = "joint-search"
+        return {
+          busId,
+          assignmentIndex: summary.assignmentIndex,
+          targetLayer: summary.busLayerAssignments[busId]!,
+          connectionNames: connections.map(({ connection }) => connection.name),
+          reason,
+          ...(isolated && { isolatedLayers: [...isolated] }),
+          blockers,
+          validationCodes: [...validationCodes],
+        }
+      })
   }
 
   getOutputSimpleRouteJson(): SimpleRouteJsonWithFanoutPlanes {
