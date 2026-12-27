@@ -239,6 +239,26 @@ export interface FanoutSolverOptions {
   routeDownstreamConnections?: FanoutDownstreamRouter
 }
 
+/** Evidence from the winning incomplete attempt, without rerouting. */
+export interface FanoutBusFailureDiagnostic {
+  busId: string
+  assignmentIndex: number
+  targetLayer: string
+  connectionNames: string[]
+  reason:
+    | "copper-conflict"
+    | "no-isolated-route"
+    | "joint-search"
+    | "validation-rejected"
+    | "unrouted"
+  /** Omitted when the solver skipped probing this bus in isolation. */
+  isolatedLayers?: string[]
+  /** Counts are search observations, not numbers of physical intersections. */
+  blockers: Array<{ busId: string; count: number }>
+  /** Codes apply to the discarded plan as a whole. */
+  validationCodes: FanoutValidationIssue["code"][]
+}
+
 export interface FanoutAttemptSummary {
   assignmentIndex: number
   busLayerAssignments: Readonly<Record<string, string>>
@@ -442,6 +462,7 @@ export type SimpleRouteJsonWithFanoutPlanes = Omit<
 }
 
 export interface AssignmentAttempt {
+  blockersByFailedBusId?: ReadonlyMap<string, ReadonlyMap<string, number>>
   summary: FanoutAttemptSummary
   plans: FanoutRoutePlan[]
   outputSrj: SimpleRouteJsonWithFanoutPlanes

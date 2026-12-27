@@ -17,6 +17,7 @@ export type {
   FanoutAvailableCornerAndSideInput,
   FanoutBorderDistribution,
   FanoutBorderTarget,
+  FanoutBusFailureDiagnostic,
   FanoutBusSpec,
   FanoutBusTermination,
   FanoutCorner,

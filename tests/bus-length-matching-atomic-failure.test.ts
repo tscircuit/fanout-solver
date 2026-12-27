@@ -153,6 +153,15 @@ test("rejects a complete fanout atomically when its corridor cannot fit length m
       ]),
     }),
   )
+  const report = matchedSolver.getFailedBusDiagnostics()
+  expect(report).toContainEqual(
+    expect.objectContaining({
+      busId: "DATA_BUS",
+      reason: "validation-rejected",
+      validationCodes: ["bus-length-skew"],
+      blockers: [],
+    }),
+  )
   expect(() => matchedSolver.getOutput()).toThrow(
     "getOutput() called before a complete fanout was solved",
   )
