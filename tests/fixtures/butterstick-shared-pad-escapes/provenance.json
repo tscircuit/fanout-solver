@@ -1,0 +1,9 @@
+{
+  "benchmark": "ShiboSoftwareDev/core-ddr-benchmark",
+  "baseCommit": "348439fad2cc87a2b0eede35f630e828c56060db",
+  "requestCommit": "e227560",
+  "sdk": "0.0.3348",
+  "capture": "First routeLocalSignalDogbones call intercepted inside the actual public Core bus adapter, including reserveEscapeSites=auto",
+  "scope": "Eight DQS paths to both memories. All581physicalpads and45existingvia-capacityreservations retained with actual allocator options; no accepted copper supplied.",
+  "coordinateFrame": "The existing bus allocation rotates board-world geometry by a quarter turn; XY right-handed,+Xright,+Yup,positionsinmm."
+}

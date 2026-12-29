@@ -57,3 +57,7 @@ export {
   routeLocalSignalDogbones,
   type LocalSignalDogboneOptions,
 } from "./route-local-signal-dogbones"
+export {
+  reserveSharedDrillAccess,
+  lostDrillAccess,
+} from "./reserve-shared-drill-access"
