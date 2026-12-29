@@ -18,6 +18,8 @@ const EPSILON = 1e-9
 const DEFAULT_MAXIMUM_SEARCH_STATES = 100_000
 
 export interface DogboneViaSiteGeometryRules {
+  /** Expand boundary-pad domains to legal perimeter and farther midpoint sites. */
+  allowNonAdjacentBoundarySites?: boolean
   viaDiameter: number
   /** Physical copper layers occupied by each candidate via. Omitted entries
    * preserve the conservative through-via behavior of existing callers. */
@@ -86,9 +88,11 @@ interface ViaSiteCandidate {
   sourceSegment: RoutedSegment
   viaLayers?: readonly string[]
   outwardRank: number
+  isPerimeterSite: boolean
 }
 
 interface ConnectionCandidates {
+  componentId: string
   connection: ComponentConnection
   candidates: ViaSiteCandidate[]
 }
@@ -344,13 +348,76 @@ function sourceSegmentClearsOtherObstacles(params: {
   )
 }
 
+/** Rectangular perimeter pads may need a site beyond their copper rather than
+ * a midpoint inside it. Round BGA pads keep their existing interstitial grid. */
+function getBoundaryPadViaSites({
+  connection,
+  rules,
+}: {
+  connection: ComponentConnection
+  rules: DogboneViaSiteGeometryRules
+}): Point2D[] {
+  const { sourceObstacle: pad, sourcePoint: source } =
+    connection.preparedConnection
+  if (
+    !rules.allowNonAdjacentBoundarySites ||
+    connection.terminationType === "plane" ||
+    ("shape" in pad && pad.shape === "circle") ||
+    Math.abs(pad.width - pad.height) <= EPSILON
+  )
+    return []
+  const margin = rules.viaDiameter / 2 + rules.clearance
+  const diagonal = Math.SQRT1_2
+  const directions = [
+    { x: 1, y: 0 },
+    { x: 0, y: 1 },
+    { x: -1, y: 0 },
+    { x: 0, y: -1 },
+    { x: diagonal, y: diagonal },
+    { x: -diagonal, y: diagonal },
+    { x: -diagonal, y: -diagonal },
+    { x: diagonal, y: -diagonal },
+  ]
+  const sites: Point2D[] = []
+  for (const direction of directions) {
+    let low = 0
+    let high = Math.hypot(pad.width, pad.height) / 2 + margin
+    // Use the existing rotated-obstacle distance; a world AABB rejects legal
+    // sites beside rotated resistor pads.
+    for (let step = 0; step < 40; step++) {
+      const span = (low + high) / 2
+      const point = {
+        x: source.x + direction.x * span,
+        y: source.y + direction.y * span,
+      }
+      if (distancePointToObstacle(point, pad) < margin) low = span
+      else high = span
+    }
+    for (let ring = 0; ring < 2; ring++) {
+      const span = high + ring * (rules.viaDiameter + rules.clearance) + EPSILON
+      sites.push({
+        x: source.x + direction.x * span,
+        y: source.y + direction.y * span,
+      })
+    }
+  }
+  return sites
+}
+
 function getConnectionCandidates(params: {
   connection: ComponentConnection
   component: ComponentMatchingInput
   rules: DogboneViaSiteGeometryRules
   includeProjectedSites?: boolean
+  includeFartherSites?: boolean
 }): ViaSiteCandidate[] {
-  const { connection, component, rules, includeProjectedSites = true } = params
+  const {
+    connection,
+    component,
+    rules,
+    includeProjectedSites = true,
+    includeFartherSites = false,
+  } = params
   const { preparedConnection, direction } = connection
   const obstacles = rules.additionalObstacles
     ? [...new Set([...component.obstacles, ...rules.additionalObstacles])]
@@ -397,6 +464,30 @@ function getConnectionCandidates(params: {
       }
     }
   }
+  if (includeFartherSites) {
+    const xs = getInterstitialCoordinates({
+      coordinates: component.xCoordinates,
+      pitch: component.pitchX,
+    })
+    const ys = getInterstitialCoordinates({
+      coordinates: component.yCoordinates,
+      pitch: component.pitchY,
+    })
+    rawPoints.push(
+      ...xs.map((x) => ({ x, y: source.y })),
+      ...ys.map((y) => ({ x: source.x, y })),
+      ...xs.flatMap((x) =>
+        ys
+          .map((y) => ({ x, y }))
+          .filter((point) => directSegmentIsStraightOr45(source, point)),
+      ),
+    )
+  }
+
+  const perimeterSites = includeProjectedSites
+    ? getBoundaryPadViaSites({ connection, rules })
+    : []
+  rawPoints.push(...perimeterSites)
   const uniquePoints: Point2D[] = []
   for (const point of rawPoints) {
     if (
@@ -527,7 +618,18 @@ function getConnectionCandidates(params: {
       sourceSegment,
       viaLayers,
       outwardRank: getOutwardRank({ source, site: point, direction }),
+      isPerimeterSite: perimeterSites.includes(point),
     })
+  }
+
+  if (
+    !candidates.length &&
+    rules.allowNonAdjacentBoundarySites &&
+    includeProjectedSites &&
+    !includeFartherSites &&
+    connection.terminationType === "boundary"
+  ) {
+    return getConnectionCandidates({ ...params, includeFartherSites: true })
   }
 
   const perpendicularCoordinates =
@@ -575,21 +677,31 @@ function getConnectionCandidates(params: {
         ? 1
         : 2
   }
-  return candidates.toSorted(
-    (first, second) =>
+  return candidates.toSorted((first, second) => {
+    let firstDistance = distance(source, first.point)
+    let secondDistance = distance(source, second.point)
+    // Equal perimeter-ray lengths must use the same coordinate tie-break on
+    // ARM and x64. The existing BGA midpoint ranking remains unchanged.
+    if (perimeterSites.length) {
+      firstDistance = Math.round(firstDistance / EPSILON)
+      secondDistance = Math.round(secondDistance / EPSILON)
+    }
+    return (
       (preferredViaPoint
         ? Number(distance(first.point, preferredViaPoint) > EPSILON) -
           Number(distance(second.point, preferredViaPoint) > EPSILON)
         : 0) ||
+      Number(first.isPerimeterSite) - Number(second.isPerimeterSite) ||
       (preferOutward
         ? first.outwardRank - second.outwardRank
         : second.outwardRank - first.outwardRank) ||
       getPerpendicularPreferenceRank(first) -
         getPerpendicularPreferenceRank(second) ||
-      distance(source, first.point) - distance(source, second.point) ||
+      firstDistance - secondDistance ||
       first.point.x - second.point.x ||
-      first.point.y - second.point.y,
-  )
+      first.point.y - second.point.y
+    )
+  })
 }
 
 function candidatesAreMutuallyClear(params: {
@@ -648,15 +760,17 @@ function candidatesAreMutuallyClear(params: {
   )
 }
 
-function matchComponent(params: {
-  component: ComponentMatchingInput
+function matchComponents(params: {
+  components: ComponentMatchingInput[]
   rules: DogboneViaSiteGeometryRules
   consumeSearchState: () => boolean
   includeProjectedSites: boolean
 }): Map<number, Point2D> | null {
-  const { component, rules, consumeSearchState, includeProjectedSites } = params
-  const entries: ConnectionCandidates[] = component.connections.map(
-    (connection) => ({
+  const { components, rules, consumeSearchState, includeProjectedSites } =
+    params
+  const entries: ConnectionCandidates[] = components.flatMap((component) =>
+    component.connections.map((connection) => ({
+      componentId: component.componentId,
       connection,
       candidates: getConnectionCandidates({
         connection,
@@ -664,7 +778,7 @@ function matchComponent(params: {
         rules,
         includeProjectedSites,
       }),
-    }),
+    })),
   )
   if (entries.some((entry) => entry.candidates.length === 0)) return null
   const compatibilityCache = new Map<
@@ -720,12 +834,6 @@ function matchComponent(params: {
         : [],
     ),
   )
-  const entryByConnectionIndex = new Map(
-    entries.map((entry) => [
-      entry.connection.preparedConnection.connectionIndex,
-      entry,
-    ]),
-  )
 
   if (remaining.size === 0) {
     return new Map(
@@ -751,10 +859,14 @@ function matchComponent(params: {
 
     let selectedEntry: ConnectionCandidates | undefined
     let selectedCandidates: ViaSiteCandidate[] = []
-    for (const connectionIndex of [...remaining].toSorted(
-      (first, second) => first - second,
-    )) {
-      const entry = entryByConnectionIndex.get(connectionIndex)!
+    // Keep package ordering stable while allowing assignments in an earlier
+    // package to backtrack when a later package has no compatible site.
+    for (const entry of entries) {
+      const connectionIndex =
+        entry.connection.preparedConnection.connectionIndex
+      if (!remaining.has(connectionIndex)) continue
+      if (selectedEntry && entry.componentId !== selectedEntry.componentId)
+        break
       const viableCandidates = getViableCandidates(entry)
       if (viableCandidates.length === 0) return false
       if (
@@ -812,35 +924,29 @@ export function matchComponentDogboneViaSites(
     consumedSearchStates++
     return consumedSearchStates <= maximumSearchStates
   }
-  const result = new Map<number, Point2D>()
-  for (const component of getComponentMatchingInputs(preparedBuses)) {
-    // Preserve complete midpoint assignments before expanding the search to
-    // projected 45-degree sites. Both passes share the same search-state limit.
-    let componentResult = matchComponent({
-      component,
-      rules,
-      consumeSearchState,
-      includeProjectedSites: false,
-    })
-    if (
-      !componentResult &&
-      component.connections.some(
-        ({ terminationType }) => terminationType === "plane",
-      )
-    ) {
-      componentResult = matchComponent({
-        component,
-        rules,
-        consumeSearchState,
-        includeProjectedSites: true,
-      })
-    }
-    if (!componentResult) return null
-    for (const [connectionIndex, point] of componentResult) {
-      result.set(connectionIndex, point)
-    }
-  }
-  return result
+
+  const components = getComponentMatchingInputs(preparedBuses)
+  // Neighboring packages can compete for the same sites. Backtrack their
+  // assignments together instead of committing each package independently.
+  const matched = matchComponents({
+    components,
+    rules,
+    consumeSearchState,
+    includeProjectedSites: false,
+  })
+  if (matched) return matched
+  const hasPlane = components.some((component) =>
+    component.connections.some(
+      (connection) => connection.terminationType === "plane",
+    ),
+  )
+  if (!rules.allowNonAdjacentBoundarySites && !hasPlane) return null
+  return matchComponents({
+    components,
+    rules,
+    consumeSearchState,
+    includeProjectedSites: true,
+  })
 }
 
 /**
