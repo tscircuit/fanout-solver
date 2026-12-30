@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SimpleRouteJson } from "@tscircuit/capacity-autorouter"
+import { getSvgFromGraphicsObject } from "graphics-debug"
 import { buildOutputSimpleRouteJson } from "lib/build-output"
 import { distance } from "lib/geometry"
 import { prepareFanoutBuses } from "lib/prepare-buses"
@@ -12,6 +13,7 @@ import {
 import type { FanoutBusSpec, FanoutRoutePlan } from "lib/types"
 import { validateFanoutSolution } from "lib/validate-fanout-solution"
 import { validateRoutedCopperDrc } from "lib/validate-routed-copper-drc"
+import { visualizeSimpleRouteJson } from "lib/visualize-simple-route-json"
 import { expectStraightOr45Fanout } from "./fixtures/expect-straight-or-45-fanout"
 
 const sourcePrefixLength = (plan: FanoutRoutePlan): number =>
@@ -19,7 +21,7 @@ const sourcePrefixLength = (plan: FanoutRoutePlan): number =>
     .slice(0, plan.sourceEscapeSegmentCount ?? 1)
     .reduce((sum, segment) => sum + distance(segment.start, segment.end), 0)
 
-test("source-origin target-layer cost shifts unconstrained buses onto top so constrained lanes fit a shared aperture", () => {
+test("source-origin target-layer cost shifts unconstrained buses onto top so constrained lanes fit a shared aperture", async () => {
   const bounds = { minX: -4, maxX: 4, minY: -4, maxY: 4 }
   const rules = {
     traceWidth: 0.08128,
@@ -289,4 +291,9 @@ test("source-origin target-layer cost shifts unconstrained buses onto top so con
       sourcePlans: initial.sourcePlans,
     }),
   ).toBe(before)
+  await expect(
+    getSvgFromGraphicsObject(
+      visualizeSimpleRouteJson({ ...output, connections: [] }),
+    ),
+  ).toMatchSvgSnapshot(import.meta.path)
 })

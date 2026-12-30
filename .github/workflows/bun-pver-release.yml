@@ -40,6 +40,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
 
+      # pver skips version-only commits, including on manual dispatch.
       - run: pver release --no-push-main
         env:
           GITHUB_TOKEN: ${{ secrets.TSCIRCUIT_BOT_GITHUB_TOKEN }}
