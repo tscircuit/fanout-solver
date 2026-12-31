@@ -249,6 +249,13 @@ export interface FanoutAttemptSummary {
   validationIssues?: FanoutValidationIssue[]
 }
 
+export interface FanoutPartialOutput {
+  simpleRouteJson: SimpleRouteJsonWithFanoutPlanes
+  routedConnectionNames: string[]
+  failedBusIds: string[]
+  validation: FanoutValidationReport
+}
+
 export interface FanoutSolverOutput {
   simpleRouteJson: SimpleRouteJsonWithFanoutPlanes
   fanoutTraces: FanoutSimplifiedPcbTrace[]

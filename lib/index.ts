@@ -27,6 +27,7 @@ export type {
   FanoutEndpointCompletionReport,
   FanoutExitPosition,
   FanoutExitPositionConfig,
+  FanoutPartialOutput,
   FanoutPlaneConnectivity,
   FanoutPlaneTermination,
   FanoutRoutePlan,

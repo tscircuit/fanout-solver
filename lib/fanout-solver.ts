@@ -72,6 +72,7 @@ import type {
   Bounds,
   FanoutAttemptSummary,
   FanoutBorderDistribution,
+  FanoutPartialOutput,
   FanoutRoutePlan,
   FanoutSolverOptions,
   FanoutSolverOutput,
@@ -6895,6 +6896,29 @@ export class FanoutSolver extends BaseSolver {
 
   override getConstructorParams(): [SimpleRouteJson, FanoutSolverOptions] {
     return [this.inputSrj, this.options]
+  }
+
+  getPartialOutput(): FanoutPartialOutput | null {
+    const attempt = this.bestAttempt
+    if (
+      !attempt ||
+      attempt.plans.length === 0 ||
+      attempt.plans.length === this.inputSrj.connections.length
+    ) {
+      return null
+    }
+
+    const simpleRouteJson = addViaLayerMetadataToSrj({
+      srj: structuredClone(attempt.outputSrj),
+      layerNames: this.config.layerNames,
+      allowBlindAndBuriedVias: this.config.allowBlindAndBuriedVias,
+    })
+    return {
+      simpleRouteJson,
+      routedConnectionNames: attempt.plans.map((plan) => plan.connectionName),
+      failedBusIds: [...attempt.summary.failedBusIds],
+      validation: this.validateCompletePlans(attempt.plans, simpleRouteJson),
+    }
   }
 
   override getOutput(): FanoutSolverOutput {
